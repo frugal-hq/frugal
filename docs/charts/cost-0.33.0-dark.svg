@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="t d">
 <title id="t">Cost per task on 10 larger tasks, ponytail = 100</title>
-<desc id="d">Cost per task on 10 larger tasks with ponytail 5.3.3 at 100, lower is cheaper. Haiku 5.5: frugal 95.3. Sonnet 5.5: frugal 101.5. Opus 5.5: frugal with other accounts 53.2, main account cost. Haiku 5.5: frugal 40/40, ponytail 35/40. Sonnet 5.5: frugal 20/20, ponytail 17/20. Opus 5.5: frugal 20/20, ponytail 18/20.</desc>
+<desc id="d">Cost per task on 10 larger tasks with ponytail 5.3.3 at 100, lower is cheaper. Haiku 5.5: frugal 95.3. Sonnet 5.5: frugal 101.5. Opus 5.5: frugal with other accounts 53.2, main account cost. Haiku 5.5: frugal 40/40, ponytail 36/40. Sonnet 5.5: frugal 20/20, ponytail 17/20. Opus 5.5: frugal 20/20, ponytail 19/20.</desc>
 <style>
 svg { --ink: #f0f6fc; --muted: #9198a1; --rule: #3d444d; --accent: #c28422; --s1: #6e7681; --s2: #484f58;
   --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -25,13 +25,13 @@ text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: 
 <line class="grid" x1="56" x2="704" y1="110.0" y2="110.0"/><text class="tick end" x="48" y="114.0">125</text>
 <path class="b1" d="M115.0 330V156.0a2 2 0 0 1 2-2H157.0a2 2 0 0 1 2 2V330z"/><text class="mid" x="137.0" y="148.0">100</text>
 <path class="b2" d="M169.0 330V164.3a2 2 0 0 1 2-2H211.0a2 2 0 0 1 2 2V330z"/><text class="mid" x="191.0" y="156.3">95.3</text>
-<text class="mid" x="164.0" y="352" style="font-weight:600">Haiku 5.5</text><text class="note mid" x="164.0" y="370">frugal 40/40, ponytail 35/40</text>
+<text class="mid" x="164.0" y="352" style="font-weight:600">Haiku 5.5</text><text class="note mid" x="164.0" y="370">frugal 40/40, ponytail 36/40</text>
 <path class="b1" d="M331.0 330V156.0a2 2 0 0 1 2-2H373.0a2 2 0 0 1 2 2V330z"/><text class="mid" x="353.0" y="148.0">100</text>
 <path class="b2" d="M385.0 330V153.4a2 2 0 0 1 2-2H427.0a2 2 0 0 1 2 2V330z"/><text class="mid" x="407.0" y="145.4">101.5</text>
 <text class="mid" x="380.0" y="352" style="font-weight:600">Sonnet 5.5</text><text class="note mid" x="380.0" y="370">frugal 20/20, ponytail 17/20</text>
 <path class="b1" d="M547.0 330V156.0a2 2 0 0 1 2-2H589.0a2 2 0 0 1 2 2V330z"/><text class="mid" x="569.0" y="148.0">100</text>
 <path class="b3" d="M601.0 330V238.4a2 2 0 0 1 2-2H643.0a2 2 0 0 1 2 2V330z"/><text class="mid" x="623.0" y="230.4">53.2</text>
-<text class="mid" x="596.0" y="352" style="font-weight:600">Opus 5.5</text><text class="note mid" x="596.0" y="370">frugal 20/20, ponytail 18/20</text>
+<text class="mid" x="596.0" y="352" style="font-weight:600">Opus 5.5</text><text class="note mid" x="596.0" y="370">frugal 20/20, ponytail 19/20</text>
 <text class="note" x="16" y="402">Geometric mean of the per-task cost ratio. Haiku ran 4 times per task, Sonnet and Opus 2; ponytail ran 4, 2 and 2.</text>
 <text class="note" x="16" y="422">frugal ran in a later batch than ponytail. On Opus, delegates bill the other accounts and are not counted.</text>
 </svg>
