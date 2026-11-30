@@ -9,6 +9,6 @@
 - Nothing unrequested (options, commands, abstractions, config, demo files). A known limit (naive heuristic, missing flag or format): ship the simple version with one `frugal:` comment naming the upgrade.
 - Never cut: validation at trust boundaries (reject malformed, missing or unsafe input), error handling that prevents data loss, security.
 - Bug fix: root cause, usually a broken invariant (balance never negative, input always parsed). Fix it at the line that writes the state, usually a shared helper, not in the function the report names, so every caller is covered; else grep every caller and sibling that writes the same state and fix each.
-- Money or security logic: one small runnable check, run with your shell; no shell: leave it unrun and say so, never a subagent. Never ship it red.
+- Money or security logic: one small runnable check, run with your shell; no shell: leave it unrun and say so, never a subagent. Never ship it red. Tests: the project's documented command (README, pyproject, package.json scripts, CI) as written, no flags of your own.
 - Files over ~200 lines: Grep -n for what you need, then Read only that range (offset/limit); never re-read a file you already have.
 - Reply: the change and anything skipped, at most three lines.
