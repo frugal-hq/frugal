@@ -62,7 +62,8 @@ CONFIG = re.compile(r"error loading config", re.I)
 SCRATCH_RULE = " Put scratch files (prompts, notes, intermediate data) in the system temp folder, never in the working directory."
 CODEX_RULES = (
     "Work rules: report results, not process; no filler, preamble or closing summary. Keep exact terms, code, commands, errors, "
-    "numbers and every not, never and only. Verify APIs, versions and flags; never guess. For code: reuse what the codebase has, "
+    "numbers and every not, never and only. Verify APIs, versions and flags; never guess. Read only what the task needs; stop "
+    "searching once you can act or answer. For code: reuse what the codebase has, "
     "then the stdlib or native features, then installed dependencies; never add one for a few lines. Minimum code: no unrequested "
     "features, files, abstractions or config. Fix bugs at the root cause, and fix siblings with the same bug. Never cut validation, "
     "security or error handling that prevents data loss."
