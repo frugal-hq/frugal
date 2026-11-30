@@ -57,6 +57,8 @@ LIMIT = re.compile(r"usage limit|rate limit|limit reached|session limit|hit your
 AUTH = re.compile(r"\b401\b|not logged in|run /login|failed to authenticate|oauth token (has )?(expired|been revoked)"
                   r"|invalid (api|x-api) key|api key not valid|authentication_error|not authenticated|not signed in|login required"
                   r"|authentication required|no longer supported for Gemini Code Assist|IneligibleTier", re.I)  # the last two: Gemini CLI with a personal Google login, ended 2026-06-18
+# codex fails every task while config.toml does not parse ("Error loading configuration" / "Error loading config.toml"); a NUL-filled file after a crash did this to 17 jobs.
+CONFIG = re.compile(r"error loading config", re.I)
 SCRATCH_RULE = " Put scratch files (prompts, notes, intermediate data) in the system temp folder, never in the working directory."
 CODEX_RULES = (
     "Work rules: report results, not process; no filler, preamble or closing summary. Keep exact terms, code, commands, errors, "
@@ -693,7 +695,7 @@ def why_none(data, servers, level, now=None):
         if a.get("kind") not in RULES or own(a) or servers and a["kind"] == "antigravity" or any(a["kind"] != "claude" and n in only or n in kinds and a["kind"] not in kinds[n] for n in servers):
             continue
         state = ("off" if not a.get("enabled", True) else "logged out" if a.get("needs_login")
-                 else f"{'benched for errors' if a.get('bench_reason') == 'errors' else 'at its limit'} until {time.strftime('%H:%M', time.localtime(a['exhausted_until']))}" if a.get("exhausted_until", 0) > now
+                 else f"{'benched for errors' if a.get('bench_reason') == 'errors' else 'config file unreadable' if a.get('bench_reason') == 'config' else 'at its limit'} until {time.strftime('%H:%M', time.localtime(a['exhausted_until']))}" if a.get("exhausted_until", 0) > now
                  else "over its spend limit" if over_limit(a) else "blocked" if blocked(a, data) else "too light for heavy work" if level in ("heavy", "max") and a["kind"] not in STRONG else "")
         if state:
             states.append(f"{name(a['id'])} {state}")
@@ -1111,6 +1113,9 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                     if code != 0 and AUTH.search(out + err):
                         x["needs_login"] = True
                         relog.append(a["id"])
+                    elif code != 0 and CONFIG.search(out + err):
+                        x["exhausted_until"] = time.time() + HOUR
+                        x["bench_reason"] = "config"
                     elif code != 0 and LIMIT.search(out + err):
                         x["exhausted_until"] = limit_until(out + err)
                         x["bench_reason"] = "limit"
@@ -1135,7 +1140,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         notice = relogin(relog)
         label = f"{name(a['id'])} ({', '.join(filter(None, [model, f'{eff} effort' if eff else None]))})"
         if code != 0 or not out:
-            failure = (err or out or f"exit {code}")[-400:]
+            failure = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", err.strip() or out.strip() or f"exit {code}").split())[-400:]
             failed_try(job, a, model, code, began, failure, "brief" if code == 124 else "account")
             failed_kinds.add(a["kind"])
             if code == 124 and level not in ("heavy", "max"):
@@ -1826,7 +1831,7 @@ def cli(args):
         rows = [f"{a['id']}: {a['kind']}{f" {a['model']}" if a.get('model') else ''}{' (off)' if not a.get('enabled', True) else ''}, used today {a.get('used', 0) if a.get('day') == today() else 0}"
                 + ((f", ${spent(a):.2f} / ${a['spend_limit']:.2f} per {a['spend_period']}" if a.get("spend_limit") is not None
                     else f", ${spent(a):.2f} this month") if a["kind"] == "api" else "")
-                + ((", benched for errors" if a.get("bench_reason") == "errors" else ", at its limit") if a.get("exhausted_until", 0) > time.time() else "")
+                + ((", benched for errors" if a.get("bench_reason") == "errors" else ", config file unreadable" if a.get("bench_reason") == "config" else ", at its limit") if a.get("exhausted_until", 0) > time.time() else "")
                 + (f", blocked: {training_message(a)}" if blocked(a, data) else "")
                 + (f", logged out (run: login {a['id']})" if a.get("needs_login") else "") if a.get("kind") in RULES
                 else f"{a['id']} (unsupported kind {a.get('kind')}: remove it)" for a in data["accounts"]]
@@ -2844,6 +2849,16 @@ def selftest():
                 assert accounts[0]["bench_reason"] == "errors", accounts
             else:
                 assert "exhausted_until" not in accounts[0], accounts
+        # A codex config.toml that does not parse fails every task: bench it for an hour and keep a readable reason despite the NULs.
+        err = "Error loading config.toml:\nC:\\x\\config.toml:1:101: key with no value" + "\0" * 200
+        accounts[:] = [{"id": "x", "kind": "codex"}]
+        job, replies[:] = {}, [(1, "", err)]
+        began = time.time()
+        brief("look", "search", None, "standard", None, ".", job=job)
+        assert accounts[0]["bench_reason"] == "config" and began + HOUR <= accounts[0]["exhausted_until"] <= time.time() + HOUR, accounts
+        assert not ready(accounts), accounts
+        reason = job["failures"][-1]["reason"]
+        assert "Error loading config.toml" in reason and "\0" not in reason, reason
         # An api try adds its own cost to the account's spend, not the job's total from earlier tries; at the limit it leaves the pool.
         g["catalog"] = lambda: {"prov": {"env": ["FRUGALTEST_PROV_KEY"]}}
         accounts[:] = [{"id": "ap", "kind": "api", "provider": "prov", "model": "prov/m", "data_dir": "/d", "spend_limit": 0.5, "spend_period": "day"}]
