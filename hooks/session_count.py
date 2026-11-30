@@ -147,6 +147,8 @@ elif active and not seen("code") and not seen("scoped code") and text.rfind("fru
     out.write(b"frugal: until the code rules load, writing code: reuse the codebase, then stdlib, then installed dependencies; minimum code, nothing unrequested; code in a working-directory file, not only the reply; no shell: checks unrun, say so; bug fix: the shared cause.\n")
 if rules:
     out.write(rules)
+    if n == 1 and proj and not os.environ.get("FRUGAL_DELEGATED") and (os.environ.get("FRUGAL_NO_ACCOUNTS") or not os.path.isfile(os.path.expanduser("~/.frugal/accounts.json"))):
+        out.write(b"frugal: no secondary accounts. On Opus or Fable, a change across several files: read only what the brief needs, then send the whole implementation to one Agent call (subagent_type general-purpose, model sonnet) with the files, the exact change and a check that proves it, before editing here; then review its diff. On Haiku or Sonnet, spawn no subagents.\n")
     # With the code rules, once per context: what already exists, so reuse costs no search.
     if os.path.isdir(cwd) and text.rfind("Codebase map (") <= cb:
         out.write((cmap or codemap.build(cwd)).encode())

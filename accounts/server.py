@@ -1175,8 +1175,8 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
     changed = f" Changed, untested: {', '.join(left[:30])}; review that diff here before redoing any of it." if left else ""
     if not tried:
         why = why_none(load(), servers, level)
-        return f"frugal: no secondary account can take this{f' ({why})' if why else ''}. Do it here."
-    return f"{relogin(relog)}frugal: no secondary account finished this{f' ({failure})' if failure else ''}.{changed} Do it here."
+        return f"frugal: no secondary account can take this{f' ({why})' if why else ''}. Do it here; on Opus or Fable, give the same brief to one Agent call (subagent_type general-purpose, model sonnet) instead."
+    return f"{relogin(relog)}frugal: no secondary account finished this{f' ({failure})' if failure else ''}.{changed} Do it here; on Opus or Fable, give the same brief to one Agent call (subagent_type general-purpose, model sonnet) instead."
 
 
 SPEC = {
@@ -1193,7 +1193,7 @@ SPEC = {
         "kind": {"type": "string", "enum": ["search", "edit", "run"], "description": "search: read-only. edit: changes files. run: runs commands and reports."},
         "check": {"type": "string", "description": "Bash command (Git Bash on Windows) that exits 0 when done right; only this brief's own files, never ones a parallel brief makes. With kind run: the command to run, once; put every command to run here, chained with &&. A pipe exits with its last stage: put `set -o pipefail;` first when piping a run into tail or head, or a failing run passes."},
         "cwd": {"type": "string", "description": "Directory the work happens in (sandbox root, check runs there). Default: the folder the check starts with `cd` into, else the session's project dir. Set it when the work is outside the project."},
-        "level": {"type": "string", "enum": LEVELS, "description": "light: searches, reads. standard: edits. heavy: hard multi-file work. max: after heavy failed. With kind run: the command's time limit, 10 minutes, heavy 20, max 30."},
+        "level": {"type": "string", "enum": LEVELS, "description": "light: searches, reads. standard: edits, multi-file too when the brief gives the change per file. heavy: design left to the delegate. max: after heavy failed. With kind run: the command's time limit, 10 minutes, heavy 20, max 30."},
         "effort": {"type": "string", "enum": EFFORTS[:-1], "description": "Overrides the effort of the level."},
         "mcp": {"type": "array", "items": {"type": "string"},
                 "description": "MCP servers of this session the task needs (the <name> in mcp__<name>__ tools). The delegate gets those servers' read-only tools only."},
@@ -1429,14 +1429,17 @@ def rule(event):
     ids = ", ".join(a["id"] for a in ready(load()["accounts"]))
     first = s.get("announced") != ids
     DIR.mkdir(exist_ok=True)
-    state(sid).write_text(json.dumps({**s, "announced": ids, "reads": 0, "shell": 0, "edits": 0, "delegated": 0, "agent": False}), encoding="utf-8")
+    p = event.get("prompt") or ""
+    p = (re.search(r"<command-args>(.*?)(</command-args>|$)", p, re.S) or [p, p])[1].strip()
+    state(sid).write_text(json.dumps({**s, "announced": ids, "reads": 0, "shell": 0, "edits": 0, "delegated": 0, "agent": False,
+                                      "request": " ".join(p.split())[:500], "files": []}), encoding="utf-8")
     if small(event):
         return ""
     if first:
         # The first prompt comes before any reply, so the model is not known yet: the model reads which half applies.
         only = deck_only()
         return (f"frugal: secondary accounts are set up. On Opus or Fable, delegate every bounded task with {TOOL}, level per task; "
-                f"keep here only design, judgment calls and the final check. A change across several files: read only what the brief needs, send the whole implementation as one edit job (files, exact change, a check that proves it) before editing here, then review its diff. On Haiku or Sonnet, work here; {TOOL} only when the user asks."
+                f"keep here only design, judgment calls and the final check. A change that edits two or more files, backend-only too: do not read the files here: after at most one search to find them, send the request as one edit job, level heavy (goal, files, constraints, a check that proves it; the delegate reads the code and designs the change), then review its diff. On Haiku or Sonnet, work here; {TOOL} only when the user asks."
                 + (f" MCP servers for delegates only, not loaded here: {', '.join(only)}; name one in mcp when a task needs it." if only else "")
                 + where(event))
     line = nudge(s.get("reads", 0), s.get("shell", 0), s.get("delegated", 0))
@@ -1512,7 +1515,9 @@ def gate(event):
     def count_read():
         nonlocal note, reason
         s["reads"] = s.get("reads", 0) + 1
-        if s["reads"] == EXPLORE_BUDGET + 1:
+        if s["reads"] == 2 and not s.get("edits") and not s.get("delegated"):  # read 2: brief the request, the delegate reads (AI deleg10 opus main -53.9% vs noacc, 20/20)
+            note = edit_brief(s, "", event.get("cwd") or work_dir({}))
+        elif s["reads"] == EXPLORE_BUDGET + 1:
             note = (f"frugal: {EXPLORE_BUDGET} reads and searches this prompt already. Hand the rest of this exploration to {TOOL} "
                     "(kind \"search\", pieces in \"tasks\") and work from its summary.")
         if s["reads"] == 3 * EXPLORE_BUDGET + 1 and not s.get("delegated"):
@@ -1532,16 +1537,17 @@ def gate(event):
                           "(a test or build run stays here). If this one needs this conversation's judgment, repeat it and it goes through.")
     elif tool in ("Read", "Grep", "Glob"):
         count_read()
+        if tool == "Read" and (p := inp.get("file_path")) and p not in s.setdefault("files", []):
+            s["files"] = [*s["files"], p][-30:]
     elif edit:
         # Once per prompt: the retry counts again and goes through, and a prompt that already delegated is left alone.
         s["edits"] = s.get("edits", 0) + 1
-        if s["edits"] == EDIT_BUDGET + 1 and not s.get("delegated"):
-            reason = (f"frugal: {EDIT_BUDGET} edits here this prompt already. Hand the remaining edits to {TOOL} with kind \"edit\" "
-                      "(level \"heavy\" for multi-file work): in \"task\" name the files, the exact change and what is already done; in \"check\" "
-                      "a command that proves it (build, test). Then review its diff here. If the rest depends on judgment only this "
-                      "conversation has, call again and it goes through.")
+        if s["edits"] == 1 and not s.get("delegated") and len(s.get("files", [])) >= EDIT_BUDGET:
+            note = edit_brief(s, inp.get("file_path") or inp.get("notebook_path") or "", event.get("cwd") or work_dir({}))
     elif tool == TOOL:
         s["delegated"] = s.get("delegated", 0) + 1
+    elif tool == "Agent" and s.get("delegated") and inp.get("model") in ("sonnet", "haiku"):
+        pass  # a delegate was tried this prompt: what it left goes to a cheaper subagent, not to Opus editing here
     elif tool == "Agent" and (tries := s.get("agents", []).count(key := hashlib.sha1(inp.get("prompt", "").encode()).hexdigest()[:12])) < 2:
         # Per brief, like "waived": a session-wide flag let the rest of a parallel batch through after the first was sent back.
         # Sent back twice: one retry used to pass, and nearly every retry was work a delegate could do.
@@ -1553,6 +1559,24 @@ def gate(event):
     DIR.mkdir(exist_ok=True)
     state(sid).write_text(json.dumps(s), encoding="utf-8")
     return reason, note
+
+
+def edit_brief(s, path, cwd):
+    """The delegate call for the rest of the change, filled in from this prompt's request and reads (2026-11-30: Opus read
+    6-9 files, then made every edit itself; a denial at the 4th edit was overridden each time)."""
+    def rel(p):
+        try:
+            return os.path.relpath(p, cwd).replace("\\", "/")
+        except ValueError:
+            return p
+    files = ", ".join(rel(p) for p in s.get("files", []))
+    head = (f"frugal: first edit here this prompt. Unless the whole change is this one file, send the rest now" if path else
+            f"frugal: a change that edits two or more files, backend-only too, is not read or edited here: send it now")
+    return (f"{head} as one {TOOL} call, "
+            f"kind \"edit\", level \"heavy\", with this brief filled in: task = \"{s.get('request', '')} Files read: {files}. "
+            + (f"Done here: {rel(path)}. " if path else "") + "Goal and constraints: <what must hold; the delegate reads the code and designs the change>.\"; check = the project's test command or a compile of those files, "
+            "from the project root. Then review its diff. If no account finishes it, give that brief to one Agent call "
+            "(subagent_type general-purpose, model sonnet) instead of editing here.")
 
 
 def heads_up():
@@ -2488,15 +2512,25 @@ def selftest():
     try:
         state(sid).write_text(json.dumps({"edits": 0}), encoding="utf-8")
         ev = {"session_id": sid, "tool_name": "Edit", "tool_input": {"file_path": "a"}}
-        assert all(gate(ev)[0] is None for _ in range(EDIT_BUDGET)) and 'kind "edit"' in gate(ev)[0] and gate(ev) == (None, None)
+        assert gate(ev) == (None, None) and all(gate(ev) == (None, None) for _ in range(EDIT_BUDGET + 2))
+        state(sid).write_text(json.dumps({"edits": 0, "request": "Add tags", "files": ["/p/a.py", "/p/b.py", "/p/c.ts"]}), encoding="utf-8")
+        n = gate({**ev, "tool_input": {"file_path": "/p/a.py"}, "cwd": "/p"})[1]
+        assert n and 'Add tags Files read: a.py, b.py, c.ts. Done here: a.py.' in n and "model sonnet" in n and gate(ev) == (None, None)
+        state(sid).write_text(json.dumps({"delegated": 1}), encoding="utf-8")
+        assert gate({"session_id": sid, "tool_name": "Agent", "tool_input": {"prompt": "p", "model": "sonnet"}}) == (None, None)
+        state(sid).write_text(json.dumps({"reads": 1, "request": "Add tags", "files": ["/p/a.py"]}), encoding="utf-8")
+        n = gate({"session_id": sid, "tool_name": "Read", "tool_input": {"file_path": "/p/b.py"}, "cwd": "/p"})[1]
+        assert "two or more files" in n and "Files read: a.py. Goal and constraints" in n and "Done here" not in n
+        state(sid).write_text(json.dumps({"reads": EXPLORE_BUDGET, "edits": 1}), encoding="utf-8")
+        assert 'kind \"search\"' in gate({"session_id": sid, "tool_name": "Read", "tool_input": {"file_path": "/p/b.py"}})[1]
         assert gate({**ev, "tool_name": "Bash", "tool_input": {"command": "npm test", "run_in_background": True}}) == (None, None)
         assert outcome("frugal: check `x` exited 1, failed:\nboom\n\nAgent notes, not a test result:\nDone by g", {"account": "g"}) == "failed"
         state(sid).write_text(json.dumps({"edits": EDIT_BUDGET, "delegated": 1}), encoding="utf-8")
         assert gate({**ev, "tool_name": "Write"}) == (None, None) and gate({**ev, "agent_id": "x"}) == (None, None)
-        state(sid).write_text(json.dumps({"edits": EDIT_BUDGET}), encoding="utf-8")
+        state(sid).write_text(json.dumps({"edits": 0, "files": ["a", "b", "c"]}), encoding="utf-8")
         assert gate({**ev, "tool_input": {"file_path": "C:\\Users\\u\\.claude-x\\projects\\p\\memory\\m.md"}}) == (None, None)
         assert gate({**ev, "tool_input": {"file_path": "C:\\Users\\u\\AppData\\Local\\Temp\\claude\\a\\b\\scratchpad\\t.js"}}) == (None, None)
-        assert 'in "task"' in gate(ev)[0]
+        assert "first edit" in gate(ev)[1]
         state(sid).write_text(json.dumps({"shell": 7}), encoding="utf-8")
         assert hook_prompt({"session_id": sid, "prompt": "<task-notification>x</task-notification>"}) == "" and read_state(sid)["shell"] == 7
         # Agent: the same brief is sent back twice, the third goes through
