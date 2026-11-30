@@ -31,7 +31,8 @@ EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
 # Per provider: model and effort per level, and the efforts it takes (claude --help, ~/.codex/models_cache.json).
 RULES = {
     "claude": {"efforts": ["low", "medium", "high", "xhigh", "max"],
-               "levels": {"light": ("haiku", "low"), "standard": ("sonnet", "medium"), "heavy": ("opus", "high"), "max": ("opus", "max")}},
+               # heavy on sonnet high: deleg10 Opus 20/20 as with opus high, delegate cost $0.186 vs $0.417 per run (AK vs AI, 2026-11-30)
+               "levels": {"light": ("haiku", "low"), "standard": ("sonnet", "medium"), "heavy": ("sonnet", "high"), "max": ("opus", "max")}},
     "codex": {"efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
               "levels": {"light": ("luna", "low"), "standard": ("sol", "medium"), "heavy": ("sol", "high"), "max": ("astra", "xhigh")}},
     # grok uses the CLI default model; it takes low, medium, high, xhigh (rejects minimal and max yet still exits 0).
@@ -1971,7 +1972,7 @@ def selftest():
     claude = {"id": "c", "kind": "claude"}
     codex = {"id": "x", "kind": "codex", "models": ["gpt-6-luna", "gpt-6.1-sol"]}
     assert choose(claude, "search") == ("sonnet", "medium")
-    assert choose(claude, "edit", "heavy") == ("opus", "high")
+    assert choose(claude, "edit", "heavy") == ("sonnet", "high")
     assert choose(claude, "search", effort="minimal") == ("sonnet", "low")
     saved_codex_models = globals()["codex_models"]
     try:
