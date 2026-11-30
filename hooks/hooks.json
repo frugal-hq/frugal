@@ -1,5 +1,5 @@
 {
-  "description": "frugal: load the session rules at the 10th user message, then every 15th, and the handoff rule every 150k tokens of context; with secondary accounts set up, steer bounded work to them; in Claude Desktop, a side agent on a secondary account reads longer turns and wakes Claude with a heads-up",
+  "description": "frugal: load the session rules at the 10th user message, then every 15th, and the handoff rule every 150k tokens of context; with secondary accounts set up, steer bounded work to them; without them, a long edit run goes to one frugal-worker subagent; in Claude Desktop, a side agent on a secondary account reads longer turns and wakes Claude with a heads-up",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -11,7 +11,7 @@
           },
           {
             "type": "command",
-            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] && [ -f \"$HOME/.frugal/accounts.json\" ] || exit 0; exec python \"$1\" hook-prompt' sh \"${CLAUDE_PLUGIN_ROOT}/accounts/server.py\"",
+            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] && [ -z \"$FRUGAL_NO_ACCOUNTS\" ] && [ -f \"$HOME/.frugal/accounts.json\" ] || exit 0; exec python \"$1\" hook-prompt' sh \"${CLAUDE_PLUGIN_ROOT}/accounts/server.py\"",
             "timeout": 10
           }
         ]
@@ -33,7 +33,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] && [ -f \"$HOME/.frugal/accounts.json\" ] || exit 0; exec python \"$1\" hook-pretool' sh \"${CLAUDE_PLUGIN_ROOT}/accounts/server.py\"",
+            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] && [ -z \"$FRUGAL_NO_ACCOUNTS\" ] && [ -f \"$HOME/.frugal/accounts.json\" ] || exit 0; exec python \"$1\" hook-pretool' sh \"${CLAUDE_PLUGIN_ROOT}/accounts/server.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] && { [ -n \"$FRUGAL_NO_ACCOUNTS\" ] || [ ! -f \"$HOME/.frugal/accounts.json\" ]; } || exit 0; exec python \"$1\" hook-pretool' sh \"${CLAUDE_PLUGIN_ROOT}/accounts/server.py\"",
             "timeout": 10
           }
         ]
@@ -54,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] && [ -f \"$HOME/.frugal/accounts.json\" ] || exit 0; exec python \"$1\" hook-stop' sh \"${CLAUDE_PLUGIN_ROOT}/accounts/server.py\"",
+            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] && [ -z \"$FRUGAL_NO_ACCOUNTS\" ] && [ -f \"$HOME/.frugal/accounts.json\" ] || exit 0; exec python \"$1\" hook-stop' sh \"${CLAUDE_PLUGIN_ROOT}/accounts/server.py\"",
             "timeout": 300,
             "asyncRewake": true
           }

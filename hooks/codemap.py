@@ -5,7 +5,7 @@ import re
 import subprocess
 
 BUDGET = 2000      # chars, about 500 tokens
-MIN_FILES = 8      # fewer source files: the model sees them without a map
+MIN_FILES = 1
 MAX_FILES = 4000
 SKIP_DIR = re.compile(r'(^|/)(node_modules|\.git|dist|build|out|vendor|venv|\.venv|__pycache__|coverage|\.next|target'
                       r'|migrations|versions|fixtures|tests?|__tests__|spec)(/|$)')
@@ -94,7 +94,5 @@ if __name__ == "__main__":
         m = build(t)
         assert m.index("src/utils/: money, y, z") < m.index("src/: f0, f1"), m
         assert "method" not in m and "_private" not in m and "test_hidden" not in m, m
-        os.remove(f"{t}/src/m0.py")
-        os.remove(f"{t}/src/m1.py")
-        assert build(t) == "", "under MIN_FILES: no map"
+        assert build(t + "/tests") == "", "no source files: no map"
         print("ok")

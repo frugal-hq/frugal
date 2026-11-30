@@ -45,11 +45,25 @@ try:
 except OSError:
     text = ""
 out = sys.stdout.buffer
+skill = os.environ.get("CLAUDE_PLUGIN_ROOT", "").replace("\\", "/") + "/skills/frugal"
+LITE = ("haiku",)  # models that get no core.md (and no Agent: server.py)
+# Hooks get no model field; the transcript has it once the session has replied.
+mm = re.findall(r'"message":\{"model":"(claude-[^"]+)"', text)
+model = mm[-1] if mm else ""
+lite = any(x in model for x in LITE)
 
 
 def cat(p):
     with open(p, "rb") as f:
         return f.read()
+
+
+def code_rules(scoped):
+    if scoped:
+        return b"frugal code rules (loaded by a hook, short version; do not Read code.md):\n" + cat(skill + "/code-lite.md")
+    return b"frugal code rules (loaded by a hook; do not Read code.md):\n" + cat(skill + "/code.md")
+
+
 
 
 # A plugin reinstall wipes CLAUDE_PLUGIN_DATA, so never count below the typed prompts in the transcript.
@@ -69,7 +83,6 @@ loaded = bool(re.search(r'command-name>/frugal|"skill":"frugal', text))
 # A pasted handoff counts too: "/frugal" starting a line in the prompt or (JSON-escaped) in the transcript.
 pasted = "\n/frugal" in prompt or "\\n/frugal" in text
 active = "/frugal" in prompt or loaded or pasted
-skill = os.environ.get("CLAUDE_PLUGIN_ROOT", "").replace("\\", "/") + "/skills/frugal"
 if pasted and not loaded:
     a = re.findall(r'\n/frugal([^\\"\x00-\x1f]*)', prompt)
     m = re.search(r'(?m)^.*\\n/frugal([^\\"\n]*)', text)
@@ -87,7 +100,7 @@ def seen(name):
 
 
 session = skill + "/modules/session.md"
-missing = [p for name, p in (("core", skill + "/core.md"), ("session", session)) if not seen(name)]
+missing = [p for name, p in (("core", skill + "/core.md"), ("session", session)) if not seen(name) and not (lite and name == "core")]
 # Rounds and the prompts after a compaction load what is missing; a pasted copy is re-sent on every later
 # message, so a round with both loaded gets one line.
 load = missing if rnd or cb >= 0 else []
@@ -122,14 +135,18 @@ if (load or rnd) and active:
 cwd = data.get("cwd") or ""
 rules = b""
 # Scoped change to a named function or file: the short code-lite.md instead of code.md.
-if active and SCOPED.search(prompt):
-    if not seen("code") and not seen("scoped code"):
-        rules = b"frugal code rules (loaded by a hook, short version for a scoped change; do not Read code.md):\n" + cat(skill + "/code-lite.md")
-elif active and not seen("code") and (CODE.search(prompt) or VERB.match(prompt) and os.path.isdir(cwd) and any(
-        f in PROJECT or f.endswith(EXTS) for f in os.listdir(cwd))):
-    rules = b"frugal code rules (loaded by a hook; do not Read code.md):\n" + cat(skill + "/code.md")
+scoped = bool(SCOPED.search(prompt))
+fresh = active and not seen("code") and not seen("scoped code")
+proj = os.path.isdir(cwd) and any(f == ".git" or f in PROJECT or f.endswith(EXTS) for f in os.listdir(cwd))
+# First message in a project: code rules and map whatever the wording ("Let users tag items" names no code).
+cmap = codemap.build(cwd) if fresh and n == 1 and proj else ""
+want = fresh and (cmap or scoped or CODE.search(prompt) or VERB.match(prompt) and proj)
+if want:
+    rules = code_rules(scoped)
+elif active and not seen("code") and not seen("scoped code") and text.rfind("frugal: until the code rules load") <= cb:
+    out.write(b"frugal: until the code rules load, writing code: reuse the codebase, then stdlib, then installed dependencies; minimum code, nothing unrequested; code in a working-directory file, not only the reply; no shell: checks unrun, say so; bug fix: the shared cause.\n")
 if rules:
     out.write(rules)
     # With the code rules, once per context: what already exists, so reuse costs no search.
     if os.path.isdir(cwd) and text.rfind("Codebase map (") <= cb:
-        out.write(codemap.build(cwd).encode())
+        out.write((cmap or codemap.build(cwd)).encode())
