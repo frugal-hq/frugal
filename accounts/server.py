@@ -1236,13 +1236,16 @@ def work_dir(args):
     """The cwd given, else the folder a check starts with `cd <dir> &&`, else the session's project dir."""
     if args.get("cwd"):
         return args["cwd"]
+    proj = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     if m := re.match(r"""\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*&&""", args.get("check") or ""):
         d = os.path.expanduser(m.group(1).strip("\"'"))
         if os.name == "nt":
             d = re.sub(r"^/([a-zA-Z])(/|$)", r"\1:/", d)  # Git Bash's /d/x is D:/x
-        if os.path.isdir(d):
+        # A relative cd, or one into the project, keeps the project as the root: jobs ran in backend/, where the check's own
+        # `cd backend` failed and frontend/ was outside the sandbox (23 failed edit jobs, Opus deleg10, 2026-11-30).
+        if os.path.isabs(d) and os.path.isdir(d) and not Path(d).resolve().is_relative_to(Path(proj).resolve()):
             return d
-    return os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    return proj
 
 
 def system_dir(cwd):
@@ -2466,6 +2469,11 @@ def selftest():
     d = tempfile.mkdtemp()
     assert work_dir({"cwd": "x", "check": f"cd {d} && t"}) == "x" and work_dir({"check": f'cd "{d}" && t'}) == d and work_dir({"check": f"cd {d}; t"}) != d
     assert work_dir({"check": "cd /nonexistent-dir-xyz && t"}) == (os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    saved_pd = os.environ.get("CLAUDE_PROJECT_DIR")
+    os.environ["CLAUDE_PROJECT_DIR"] = d
+    os.makedirs(os.path.join(d, "backend"))
+    assert work_dir({"check": "cd backend && t"}) == d == work_dir({"check": f'cd "{os.path.join(d, "backend")}" && t'})
+    os.environ.pop("CLAUDE_PROJECT_DIR") if saved_pd is None else os.environ.__setitem__("CLAUDE_PROJECT_DIR", saved_pd)
     if os.name == "nt":
         assert Path(work_dir({"check": "cd /" + d[0].lower() + d[2:].replace("\\", "/") + " && t"})) == Path(d)
         assert system_dir(os.path.join(os.environ["SystemRoot"], "System32")) and not system_dir(d)
