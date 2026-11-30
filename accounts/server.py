@@ -1212,6 +1212,8 @@ def log_job(entry):
     # frugal: the file only grows; trim it to the last few thousand lines once it gets large.
     with LOCK, file_lock(), open(JOBS, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
+        f.flush()
+        os.fsync(f.fileno())  # a crash left 14961 null bytes in jobs.jsonl (2026-11-30)
 
 
 def outcome(text, job):
