@@ -189,8 +189,11 @@ def file_lock():
 
 def save(data):
     DIR.mkdir(exist_ok=True)
-    tmp = FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp = FILE.with_suffix(f".{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=2))
+        f.flush()
+        os.fsync(f.fileno())  # without it a crash left accounts.json as 4694 null bytes (2026-11-30): replace landed, data did not
     os.replace(tmp, FILE)  # atomic, so parallel sessions never leave a half-written file
 
 
@@ -381,6 +384,8 @@ def with_auth(servers, now=None):
                     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
                         tmp = Path(f.name)
                         json.dump(data, f, indent=2)
+                        f.flush()
+                        os.fsync(f.fileno())
                     os.replace(tmp, path)
                 t = current
             except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
@@ -1760,6 +1765,8 @@ def write_private(path, text):
             if os.name != "nt":
                 os.chmod(tmp, 0o600)
             f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     finally:
         if tmp is not None:
