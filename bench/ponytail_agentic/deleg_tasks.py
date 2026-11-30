@@ -38,11 +38,15 @@ def _sig(body):
     return re.split(r"\)\s*(?:->[^:\n]*)?:\s*\n", body, maxsplit=1)[0]
 
 def _uses(w, body, pat):
-    """pat in the endpoint body, in a routes/items.py helper it calls (one level), or the body calls crud.* and crud.py has pat."""
+    """pat in the endpoint body, in a routes/items.py helper it calls or module-level name it reads (one level),
+    or the body calls crud.* and crud.py has pat."""
     own = re.match(r"(?:async )?def (\w+)", body)
     helpers = (_func(w, n) for n in set(re.findall(r"(?<![.\w])(\w+)\(", body)) if not (own and n == own.group(1)))
+    src = _rd(Path(w) / _ROUTES)
+    names = set(re.findall(r"(?<![.\w])(\w+)(?![\w(])", body))
+    consts = (m.group(2) for m in re.finditer(r"^(\w+)\s*(?::[^=\n]*)?=\s*(.+)$", src, re.M) if m.group(1) in names)
     return bool(re.search(pat, body, re.I) or ("crud." in body and re.search(pat, _rd(Path(w) / _CRUD), re.I))
-                or any(h and re.search(pat, h, re.I) for h in helpers))
+                or any(h and re.search(pat, h, re.I) for h in helpers) or any(re.search(pat, c, re.I) for c in consts))
 
 def _fe(w, pat, skip_client=False):
     root = Path(w) / "frontend/src"
