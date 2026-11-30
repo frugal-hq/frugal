@@ -22,6 +22,7 @@ FILE = DIR / "accounts.json"
 TOOL = "mcp__plugin_frugal_accounts__delegate"
 DELEGATED = "FRUGAL_DELEGATED"  # set on every delegated run, so it never delegates again
 NO_ACCOUNTS = "FRUGAL_NO_ACCOUNTS"  # no-accounts mode: the delegate tool and the accounts gate stay off
+ONLY = "FRUGAL_ONLY"  # comma-separated account ids: only these take delegated work (benchmarks pin one account)
 ROLES = "FRUGAL_ROLES"  # "off" from Frugal Deck's settings: a session may also delegate to its own account
 LOCK = threading.Lock()
 
@@ -521,8 +522,9 @@ def clear_needs_auth(config_dir, names):
 
 def ready(accounts, now=None):
     now = time.time() if now is None else now
+    only = set(filter(None, os.environ.get(ONLY, "").split(",")))
     return [a for a in accounts if a.get("enabled", True) and not a.get("needs_login") and a.get("exhausted_until", 0) <= now and not own(a) and not over_limit(a)
-            and a.get("kind") in RULES]  # a legacy kind waits in the file to be removed
+            and a.get("kind") in RULES and (not only or a["id"] in only)]  # a legacy kind waits in the file to be removed
 
 
 def active():
@@ -1925,6 +1927,9 @@ def cli(args):
 
 def selftest():
     perf.selftest()
+    os.environ[ONLY] = "b"
+    assert [a["id"] for a in ready([{"id": "a", "kind": "claude"}, {"id": "b", "kind": "claude"}])] == ["b"]
+    os.environ.pop(ONLY)
     claude = {"id": "c", "kind": "claude"}
     codex = {"id": "x", "kind": "codex", "models": ["gpt-6-luna", "gpt-6.1-sol"]}
     assert choose(claude, "search") == ("sonnet", "medium")
