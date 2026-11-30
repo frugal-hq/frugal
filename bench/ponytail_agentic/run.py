@@ -373,6 +373,9 @@ def _score_workspace(task_id, arm, model, workdir: Path):
                     "sub_cost": sum(v.get("costUSD") or 0 for k, v in (j.get("modelUsage") or {}).items() if k != MODELS[model])}
             result_text = j.get("result", "")
         except Exception: pass
+    se = workdir / "_claude.stderr.txt"
+    if se.exists() and "[KILLED after" in se.read_text(encoding="utf-8", errors="replace"):
+        meta["timed_out"] = True   # the CLI never wrote its JSON: cost unknown, not zero (deleg-tags hung past 900s, 2026-11-30)
     meta.update(_delegate_jobs(workdir))
     task = TASKS[task_id]
     surgical = not task.get("open") and not task.get("fixture")
@@ -641,7 +644,7 @@ def main():
                       f"LOC={res.get('total_loc')} "
                       f"tok={(res.get('in_tokens') or 0) + (res.get('out_tokens') or 0) + (res.get('cache_tokens') or 0)} "
                       f"cost=${res.get('cost')} time={round((res.get('duration_ms') or 0) / 1000, 1)}s "
-                      f"correct={res.get('correct')}", flush=True)
+                      f"correct={res.get('correct')}" + (" TIMED OUT" if res.get("timed_out") else ""), flush=True)
                 _save()
 
     if args.reuse:   # reuse arms that did not change; an anchor baseline checks the system prompt has not drifted
