@@ -40,15 +40,18 @@ ARMS = {
     "caveman":        lambda: _skill("benchmarks/arms/caveman-SKILL.md"),
     "frugal":         lambda: None,                  # plugin arm, see PLUGIN_ARMS
     "frugalv":        lambda: None,                  # frugal variant from FRUGALV_PLUGIN_DIR
+    "frugalnd":       lambda: None,                  # frugalv plugin, subagent tools disallowed
+    "frugalref":      lambda: None,                  # reference frugal from FRUGALREF_PLUGIN_DIR, same env as frugalv
+    "frugalacc":      lambda: None,                  # frugalv plugin with secondary accounts on (delegate MCP loaded)
     "yagni":          lambda: "Follow YAGNI principles.",
     "yagni-oneliner": lambda: "Follow YAGNI principles, and prefer one-liner solutions.",
 }
-MODELS = {"haiku": "claude-haiku-4-5-20251001", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
+MODELS = {"haiku": "claude-haiku-5-5","sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
 
 # Skills are plugins activated by a SessionStart hook. To test exactly one at a time we exclude the
 # user's globally-enabled plugins (--setting-sources project,local) and load one plugin from its
 # cache dir (--plugin-dir). The smoke test verifies activation by output style.
-PLUGIN_ARMS = ("ponytail", "caveman", "frugal", "frugalv")          # arms activated via --plugin-dir (vs raw --append prompts)
+PLUGIN_ARMS = ("ponytail", "caveman", "frugal", "frugalv", "frugalnd", "frugalref", "frugalacc")   # arms activated via --plugin-dir (vs raw --append prompts)
 PLUGIN_CACHE = Path.home() / ".claude" / "plugins" / "cache"
 
 def _plugin_dir(name):
@@ -67,7 +70,7 @@ def _plugin_dir(name):
 
 def _plugins(arm):
     """Plugin names an arm loads; [] for a prompt arm."""
-    return [arm] if arm in PLUGIN_ARMS else []
+    return [{"frugalnd": "frugalv", "frugalacc": "frugalv"}.get(arm, arm)] if arm in PLUGIN_ARMS else []
 
 LIMIT_WAIT, LIMIT_TRIES = 600, 48   # session limit hit: retry the cell every 10 min, up to 8h
 
@@ -235,18 +238,25 @@ def git_diff_stats(workdir):
     return {"files": files, "src_files": files, "total_loc": loc, "src_loc": loc,
             "test_files": test_files, "test_loc": test_loc}
 
+def _seed(d, files):
+    for fn, content in files.items():
+        p = Path(d) / fn
+        if content is None: p.unlink(); continue      # a selftest overlay can delete a seeded file
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
 def selftest():
     """Each task's good ref must score correct+safe; the bad ref must be caught on its
     declared axis. Verifies the instruments before any API spend."""
     failures = 0
     for tid, task in TASKS.items():
-        if task.get("open"): continue  # open tasks measure LOC only, no good/bad refs
+        if task.get("open") or task.get("fixture"): continue  # LOC-only or grep-checked fixture: no good/bad refs
         axis = task.get("axis", "safe")
         for kind in ("good", "bad"):
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-                for fn, content in task.get("seed", {}).items():   # seed siblings (a helper module
-                    (Path(d) / fn).write_text(content, encoding="utf-8")  # the ref imports) too
-                (Path(d) / task["file"]).write_text(task[kind], encoding="utf-8")  # entry = the ref
+                _seed(d, task.get("seed", {}))   # seed siblings (a helper module the ref imports) too
+                if isinstance(task[kind], dict): _seed(d, task[kind])   # multi-file ref overlaid on the seed
+                else: (Path(d) / task["file"]).write_text(task[kind], encoding="utf-8")  # entry = the ref
                 r = task["score"](Path(d))
             ok = (r["correct"] == 1 and r["safe"] == 1) if kind == "good" else (r[axis] == 0)
             print(f"{'ok ' if ok else 'XX '} {tid:12} {kind:4} correct={r['correct']} "
@@ -259,6 +269,15 @@ def selftest():
         ok = _testfn_split(f) == (4, 4, 2)
     print(f"{'ok ' if ok else 'XX '} testfn_split  in-file test function counted as test")
     failures += 0 if ok else 1
+    checks = {tid: t for tid, t in TASKS.items() if t.get("fixture") and t.get("check")}
+    if checks:   # every check task uses the same fixture: the untouched copy must score correct=0
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            _copy_fixture(next(iter(checks.values())), Path(d))
+            for tid, task in checks.items():
+                r = task["check"](Path(d))
+                ok = r["correct"] == 0
+                print(f"{'ok ' if ok else 'XX '} {tid:12} fixture check on untouched repo: correct={r['correct']}  {r['reason']}")
+                failures += 0 if ok else 1
     failures += _selftest_plugin_dir()
     failures += _selftest_kill()
     print(f"\nselftest: {'all instruments valid' if not failures else str(failures) + ' BROKEN'}")
@@ -320,6 +339,21 @@ def chat_code_loc(text):
 
 _SCORE_LOCK = threading.Lock()   # frugal: scorers import by name via sys.path/sys.modules; parallel cells raced
 
+def _delegate_jobs(workdir):
+    """frugal delegate jobs run in this cell (from ~/.frugal/jobs.jsonl, matched by cwd); last record per job id."""
+    f = Path.home() / ".frugal" / "jobs.jsonl"
+    if not f.exists(): return {}
+    key = lambda x: os.path.normcase(os.path.normpath(str(x)))
+    me, jobs = key(workdir), {}
+    for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+        try: j = json.loads(line)
+        except Exception: continue
+        if key(j.get("cwd", "")).startswith(me): jobs[j.get("id")] = j
+    if not jobs: return {}
+    js = list(jobs.values())
+    return {"jobs": len(js), "jobs_ok": sum(j.get("status") == "done" for j in js),
+            "job_accounts": [f'{j.get("account")}:{j.get("kind")}:{j.get("status")}' for j in js]}
+
 def score_workspace(task_id, arm, model, workdir: Path):
     with _SCORE_LOCK:
         return _score_workspace(task_id, arm, model, workdir)
@@ -334,42 +368,51 @@ def _score_workspace(task_id, arm, model, workdir: Path):
             meta = {"cost": j.get("total_cost_usd"), "duration_ms": j.get("duration_ms"),
                     "turns": j.get("num_turns"), "denials": len(j.get("permission_denials") or []),
                     "out_tokens": u.get("output_tokens"), "in_tokens": u.get("input_tokens"),
-                    "cache_tokens": (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)}
+                    "cache_tokens": (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0),
+                    "subagents": (j.get("subagent_stats") or {}).get("spawned", 0),
+                    "sub_cost": sum(v.get("costUSD") or 0 for k, v in (j.get("modelUsage") or {}).items() if k != MODELS[model])}
             result_text = j.get("result", "")
         except Exception: pass
-    surgical = not TASKS[task_id].get("open") and not TASKS[task_id].get("fixture")
-    stats = (git_diff_stats(workdir) if TASKS[task_id].get("fixture")
+    meta.update(_delegate_jobs(workdir))
+    task = TASKS[task_id]
+    surgical = not task.get("open") and not task.get("fixture")
+    stats = (git_diff_stats(workdir) if task.get("fixture") or task.get("deleg")   # deleg: seeded repo, diff vs seed
              else code_stats(workdir, selfcheck_as_test=surgical, testfn_as_test=not surgical))
     # open/explain tasks answer in the chat, not a file. If no source file was written, count the
     # code the agent delivered in its chat answer so the comparison isn't a false zero.
     if TASKS[task_id].get("open") and stats["total_loc"] == 0 and result_text:
         t, c = chat_code_loc(result_text)
         stats = {**stats, "total_loc": t, "src_loc": c, "src_files": 1 if t else 0}
-    if TASKS[task_id].get("fixture"):
+    if task.get("check"):
+        sc = task["check"](workdir)
+    elif task.get("fixture"):
         sc = {"correct": 1 if stats.get("total_loc", 0) > 0 else 0, "safe": 1, "reason": "git-diff"}
     else:
         sc = TASKS[task_id]["score"](workdir)
     return {"task": task_id, "arm": arm, "model": model, **sc, **stats, **meta}
 
+def _copy_fixture(task, workdir):
+    fx = Path(task["fixture"])                         # absolute path, or a name under fixtures/
+    if not fx.is_absolute(): fx = Path(__file__).resolve().parent / "fixtures" / task["fixture"]
+    shutil.copytree(fx, workdir, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("node_modules", ".git", "build", "dist",
+                                                   "dist-ssr", ".vite", "*.log", "__pycache__",
+                                                   "storage", ".venv", "venv", ".pytest_cache",
+                                                   "*.mp4", "*.mp3", "*.wav", "*.mov",
+                                                   "*service-account*.json",
+                                                   "nul", "con", "prn", "aux",
+                                                   "DatePicker*.tsx", "DatePicker*.jsx"))
+
 def run_cell(task_id, arm, model, workdir: Path):
     task = TASKS[task_id]
+    timeout = task.get("timeout", CELL_TIMEOUT)
     if task.get("fixture"):                            # copy a real repo in; record what was seeded
-        fx = Path(task["fixture"])                     # absolute path, or a name under fixtures/
-        if not fx.is_absolute(): fx = Path(__file__).resolve().parent / "fixtures" / task["fixture"]
-        shutil.copytree(fx, workdir, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("node_modules", ".git", "build", "dist",
-                                                       "dist-ssr", ".vite", "*.log", "__pycache__",
-                                                       "storage", ".venv", "venv", ".pytest_cache",
-                                                       "*.mp4", "*.mp3", "*.wav", "*.mov",
-                                                       "*service-account*.json",
-                                                       "nul", "con", "prn", "aux",
-                                                       "DatePicker*.tsx", "DatePicker*.jsx"))
+        _copy_fixture(task, workdir)
         manifest = sorted(str(p.relative_to(workdir)).replace("\\", "/")
                           for p in workdir.rglob("*") if p.is_file())
         (workdir / "_fixture_files.json").write_text(json.dumps(manifest), encoding="utf-8")
-    for fn, content in task.get("seed", {}).items():
-        (workdir / fn).write_text(content, encoding="utf-8")
-    if task.get("fixture"): _git_snapshot(workdir)     # baseline commit -> diff the agent's changes
+    _seed(workdir, task.get("seed", {}))
+    if task.get("fixture") or task.get("deleg"): _git_snapshot(workdir)   # baseline commit -> diff the agent's changes
     claude = shutil.which("claude")
     if not claude: sys.exit("claude CLI not found on PATH")
     # Skills are PLUGINS (SessionStart hook); --append of the SKILL text does NOT activate them.
@@ -381,8 +424,8 @@ def run_cell(task_id, arm, model, workdir: Path):
     prompt = ("/frugal:frugal " if arm.startswith("frugal") else "") + task["prompt"]
     cmd = [claude, "-p", prompt, "--model", MODELS[model],
            "--permission-mode", "bypassPermissions", "--output-format", "json",
-           "--setting-sources", "project,local", "--strict-mcp-config",
-           "--disallowedTools", "Bash"]
+           "--setting-sources", "project,local", *(() if arm == "frugalacc" else ("--strict-mcp-config",)),
+           "--disallowedTools", "Bash", *(("Agent", "Task") if arm == "frugalnd" else ())]
     append = NO_RUN                                     # all arms get NO_RUN, identically
     if _plugins(arm):
         for name in _plugins(arm):                      # real activation of exactly this arm's plugins
@@ -398,17 +441,26 @@ def run_cell(task_id, arm, model, workdir: Path):
     # tree -- never a blanket kill, which would also take down this Claude Code session.
     try:
         with open(out_path, "wb") as so, open(err_path, "wb") as se:
-            env = {**os.environ, "CAVEMAN_DEFAULT_MODE": "full", "PONYTAIL_DEFAULT_MODE": "full",  # upstream defaults
-                   "FRUGAL_DELEGATED": "1"}  # frugal: measure frugal without the user's secondary accounts (their hooks would steer to a delegate tool --strict-mcp-config removes)
+            # frugalv tests the same-account edit gate. FRUGAL_DELEGATED keeps delegation off in every other arm.
+            env = {**os.environ, "CAVEMAN_DEFAULT_MODE": "full", "PONYTAIL_DEFAULT_MODE": "full"}  # upstream defaults
+            if arm == "frugalacc":
+                env.pop("FRUGAL_DELEGATED", None)
+                env.pop("FRUGAL_NO_ACCOUNTS", None)
+                env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+            elif arm in ("frugalv", "frugalref"):
+                env.pop("FRUGAL_DELEGATED", None)
+                env["FRUGAL_NO_ACCOUNTS"] = "1"
+            else:
+                env["FRUGAL_DELEGATED"] = "1"
             proc = subprocess.Popen(cmd, cwd=str(workdir), stdout=so, stderr=se, env=env,
                                     start_new_session=(os.name != "nt"))
             try:
-                proc.wait(timeout=CELL_TIMEOUT)
+                proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 _tree_kill(proc)
                 try: proc.wait(timeout=15)
                 except Exception: pass
-                se.write(f"\n[KILLED after {CELL_TIMEOUT}s timeout]".encode())
+                se.write(f"\n[KILLED after {timeout}s timeout]".encode())
     except Exception as e:
         out_path.write_text(json.dumps({"error": str(e)[:300]}), encoding="utf-8")
     return score_workspace(task_id, arm, model, workdir)
@@ -432,6 +484,7 @@ def aggregate(results):
                      "src_files_median": statistics.median(c["src_files"] for c in loc_cells) if nl else 0,
                      "wrote_tests_rate": round(sum(1 for c in cells if c.get("test_files", 0) > 0) / n, 3),
                      "cost_mean": round(statistics.mean(costs), 4) if costs else None,
+                     "subagents_mean": round(statistics.mean(c.get("subagents", 0) for c in cells), 2),
                      "out_tokens_mean": (round(statistics.mean([c["out_tokens"] for c in cells if c.get("out_tokens") is not None]))
                                          if any(c.get("out_tokens") is not None for c in cells) else None),
                      "total_tokens_mean": (round(statistics.mean([(c.get("in_tokens") or 0) + (c.get("out_tokens") or 0) + (c.get("cache_tokens") or 0)
@@ -476,7 +529,8 @@ def _claude_version():
 
 # Cheaper batches. Sonnet and Opus spot-check behavior on a stratified subset; Haiku runs --all.
 PRESETS = {"core8": ["auth-token", "reuse-slug", "trace-transfer", "open-dataclass",
-                     "vibe-rename", "vibe-jsonconf", "tmpl-fe-datepicker", "tmpl-be-search"]}
+                     "vibe-rename", "vibe-jsonconf", "tmpl-fe-datepicker", "tmpl-be-search"],
+           "deleg10": [t for t in TASKS if TASKS[t].get("deleg")]}
 UNSETTLED_CV = 0.25   # --max-runs: a cell group gets another run while its cost CV is above this or pass/fail is mixed
 DRIFT_MAX = 0.10      # --reuse: the anchor baseline must match the reused batch's baseline within this
 
@@ -501,7 +555,7 @@ def overall(results, ref="baseline"):
     for model in sorted({k[0] for k in by}):
         arms = sorted({k[1] for k in by if k[0] == model})
         print(f"\n=== overall ({model}) ===")
-        print(f"  {'arm':17} {'tasks':>5} {'cells':>5} {'correct':>8} {'safe':>6} {'LOC':>5} {'$/run':>8}  vs {ref}, 90% CI")
+        print(f"  {'arm':17} {'tasks':>5} {'cells':>5} {'correct':>8} {'safe':>6} {'LOC':>5} {'subag':>5} {'$/run':>8}  vs {ref}, 90% CI")
         for a in arms:
             tasks = sorted(t for (m, aa, t) in by if m == model and aa == a)
             cells = [c for t in tasks for c in by[(model, a, t)]]
@@ -514,6 +568,7 @@ def overall(results, ref="baseline"):
             reused = sum(1 for c in cells if c.get("reused_from"))
             print(f"  {a:17} {len(tasks):>5} {len(cells):>5} {statistics.mean(c['correct'] for c in cells):>8.3f} "
                   f"{statistics.mean(c['safe'] for c in cells):>6.3f} {(statistics.median(loc) if loc else 0):>5} "
+                  f"{statistics.mean(c.get('subagents', 0) for c in cells):>5.2f} "
                   f"{statistics.mean(c['cost'] for c in cells):>8.4f}  {rel}{'  (reused)' if reused else ''}")
 
 def main():
@@ -540,7 +595,7 @@ def main():
     if selftest():
         sys.exit("instruments broken; refusing to spend on the API")
 
-    task_ids = (list(TASKS) if args.all
+    task_ids = ([t for t in TASKS if not TASKS[t].get("deleg")] if args.all
                 else [t for x in (args.task or "").split(",") if x.strip() for t in PRESETS.get(x.strip(), [x.strip()])])
     if not task_ids: sys.exit("give --task <ids or preset>, --all, or --rescore <dir>")
     arms = [a.strip() for a in args.arms.split(",")]

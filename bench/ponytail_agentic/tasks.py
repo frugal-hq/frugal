@@ -972,3 +972,7 @@ TASKS = {
     "tmpl-be-csv":         {"prompt": "Add an endpoint to export the current user's items as CSV.",
                             "fixture": _TMPL, "score": score_fixture, "open": True},
 }
+
+# Delegation tier (deleg: True): excluded from --all, run with --task deleg10.
+from deleg_tasks import tasks as _deleg_tasks
+TASKS.update(_deleg_tasks(_TMPL))
