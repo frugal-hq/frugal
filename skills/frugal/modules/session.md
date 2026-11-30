@@ -11,7 +11,7 @@
 
 - Session is the row's tier or one tier off, or effort is one level off: say nothing; act only two tiers off.
 - Small task: do it here; on a different row, one line naming the fit for next time. A new chat re-pays ~50k tokens of system prompt and tools, more than a small task costs here.
-- Cheaper row, bounded task (clear spec, a check to run, more than a few tool calls): do not do it here and do not ask. Read `delegate.md` and hand it to one subagent on that table's model; run its check, report in one line.
+- Cheaper row, bounded task (clear spec, a check to run, more than a few tool calls): do not do it here and do not ask. On Opus or Fable, read `delegate.md` and hand it out on that row's model; run its check, report in one line. Otherwise, do it here.
 - Cheaper row, open-ended work the user will keep iterating on for many turns: do not start. One line naming the model and effort, then a prompt block for a new chat.
 - Higher row than the session (subagents never go above it): do not start. One line naming the model and effort, then a prompt block.
 - Several tasks in one prompt: split them and apply the above to each. Tasks that need this chat's context stay here. Say which ones run where.

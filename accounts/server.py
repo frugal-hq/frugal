@@ -3,12 +3,12 @@
 One file, stdlib only, four roles:
   server.py                 MCP server (stdio) exposing `delegate` while an account is set up
   server.py hook-prompt     UserPromptSubmit hook: the delegation rule, then a one-line reminder
-  server.py hook-pretool    PreToolUse hook: sends test runs, long explorations (shell reads too), long edit runs and subagents to delegate
+  server.py hook-pretool    PreToolUse hook: sends long explorations (shell reads too), long edit runs and subagents to delegate
   server.py hook-stop       Stop hook (Claude Desktop only): a side agent reads the session and may wake Claude with a heads-up
   server.py list | add <claude|codex|grok> <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <day|week|month|quarter|year>] [--paid] | limit <id> <usd> <period> | limit <id> off | providers | training [off|all|some <id>...] | opencode-training <on|off> | remove <id> | login <id> | status <id> | login-command <id> | ranking | selftest
   server.py hook-gate       PreToolUse: wait for a free shell slot and RAM under the performance mode (no accounts required)
   server.py perf status | set <mode> | profile | reap [--kill]
-Nothing happens while ~/.frugal/accounts.json lists no account, so frugal without accounts is unchanged.
+With no ready account, or FRUGAL_NO_ACCOUNTS set, delegate stays off and subagents run only from Opus or Fable, on Sonnet or Haiku.
 Performance modes are separate: they apply with no accounts, from ~/.frugal/performance.json (missing means balanced).
 """
 import concurrent.futures, contextlib, datetime, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, tomllib, traceback, urllib.request
@@ -21,6 +21,7 @@ DIR = HOME / ".frugal"
 FILE = DIR / "accounts.json"
 TOOL = "mcp__plugin_frugal_accounts__delegate"
 DELEGATED = "FRUGAL_DELEGATED"  # set on every delegated run, so it never delegates again
+NO_ACCOUNTS = "FRUGAL_NO_ACCOUNTS"  # no-accounts mode: the delegate tool and the accounts gate stay off
 ROLES = "FRUGAL_ROLES"  # "off" from Frugal Deck's settings: a session may also delegate to its own account
 LOCK = threading.Lock()
 
@@ -55,8 +56,6 @@ LIMIT = re.compile(r"usage limit|rate limit|limit reached|session limit|hit your
 AUTH = re.compile(r"\b401\b|not logged in|run /login|failed to authenticate|oauth token (has )?(expired|been revoked)"
                   r"|invalid (api|x-api) key|api key not valid|authentication_error|not authenticated|not signed in|login required"
                   r"|authentication required|no longer supported for Gemini Code Assist|IneligibleTier", re.I)  # the last two: Gemini CLI with a personal Google login, ended 2026-06-18
-HEAVY_RUN = re.compile(r"\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|build|lint|typecheck)\b|(?<![.\w-])(pytest|jest|vitest|tsc|gradlew|mvn)(\.(bat|cmd|exe))?(?![.\w/-])|(?<![.\w/\\-])gradle(?![.\w/-])|\bpython\S*\s+\S*bench\.py\b"
-                       r"|\b(cargo|go|dotnet)\s+(test|build)\b|\bclaude\s+plugin\s+test\b", re.I)
 SCRATCH_RULE = " Put scratch files (prompts, notes, intermediate data) in the system temp folder, never in the working directory."
 CODEX_RULES = (
     "Work rules: report results, not process; no filler, preamble or closing summary. Keep exact terms, code, commands, errors, "
@@ -522,7 +521,7 @@ def ready(accounts, now=None):
 
 
 def active():
-    return not os.environ.get(DELEGATED) and bool(ready(load()["accounts"]))
+    return not os.environ.get(DELEGATED) and not os.environ.get(NO_ACCOUNTS) and bool(ready(load()["accounts"]))
 
 
 def fit(effort, efforts):
@@ -555,8 +554,8 @@ STRONG = {"codex": 0, "grok": 1, "claude": 2, "antigravity": 3}
 STATS = {}
 
 
-def job_stats():
-    """{account id: (tries, ok)} over the last 30 days of jobs.jsonl, reparsed only when the file changes."""
+def job_stats(kind=None):
+    """{account id: (tries, ok)} over the last 30 days of jobs.jsonl, of one task kind if given; reparsed only when the file changes."""
     # frugal: jobs.jsonl is never trimmed, so a change reparses the whole file; read only its tail if that gets slow.
     try:
         st = JOBS.stat()
@@ -571,7 +570,7 @@ def job_stats():
                 last[j["id"]] = j  # a job is logged again as its status changes; the last line wins
             except (ValueError, KeyError, TypeError):
                 continue
-        since, stats = time.time() - 30 * 86400, {}
+        since, stats, by = time.time() - 30 * 86400, {}, {}
         for j in last.values():
             if j.get("status") not in ("done", "failed") or (j.get("start") or j.get("end") or 0) < since:
                 continue
@@ -580,16 +579,23 @@ def job_stats():
             if acc and (j["status"] == "done" or acc not in failed):
                 failed.append(acc)
             for aid in failed:
+                ok = aid == acc and j["status"] == "done"
                 t, k = stats.get(aid, (0, 0))
-                stats[aid] = (t + 1, k + (aid == acc and j["status"] == "done"))
-        STATS.update(key=key, stats=stats)
-    return STATS["stats"]
+                stats[aid] = (t + 1, k + ok)
+                t, k = by.get((aid, j.get("kind")), (0, 0))
+                by[aid, j.get("kind")] = (t + 1, k + ok)
+        STATS.update(key=key, stats=stats, by=by)
+    return STATS["stats"] if kind is None else {aid: v for (aid, k), v in STATS["by"].items() if k == kind}
 
 
-def ranked(accounts, data):
-    """Recommended: success rate over 30 days, then kind strength, then file order. Custom: data["order"] first."""
-    stats = job_stats()
-    rate = lambda a: (stats.get(a["id"], (0, 0))[1] + 1) / (stats.get(a["id"], (0, 0))[0] + 2)
+def ranked(accounts, data, kind=None):
+    """Recommended: success rate over 30 days (on this task kind, if given), then kind strength, then file order. Custom: data["order"] first."""
+    stats, per = job_stats(), job_stats(kind) if kind else {}
+
+    def rate(a):
+        t, k = stats.get(a["id"], (0, 0))
+        t2, k2 = per.get(a["id"], (0, 0))
+        return (k2 + 2 * (k + 1) / (t + 2)) / (t2 + 2)  # this kind's record, with the overall rate as a prior worth two jobs
     out = sorted(accounts, key=lambda a: (-rate(a), STRONG.get(a.get("kind"), 5)))
     if data.get("order_mode") == "custom":
         pos = {aid: i for i, aid in enumerate(data.get("order") or [])}
@@ -597,12 +603,16 @@ def ranked(accounts, data):
     return out
 
 
-def order(accounts, busy, level=None, data=None):
+def order(accounts, busy, level=None, data=None, kind=None):
     day = today()
-    rank = {a["id"]: i for i, a in enumerate(ranked(accounts, data or {}))}
+    rank = {a["id"]: i for i, a in enumerate(ranked(accounts, data or {}, kind))}
     pool = ready(accounts)
     if level in ("heavy", "max"):
         pool = [a for a in pool if a["kind"] in STRONG]
+    # jobs.jsonl to 2026-11-29: free OpenCode models finished 56% of edits and 47% of runs (Claude, Codex, Grok 80-100%), but 62% of searches.
+    # An account under 60% on 10+ jobs of this kind sits out while another can take it; the 30-day window lets it back.
+    per = job_stats(kind) if kind else {}
+    pool = [a for a in pool if not (per.get(a["id"], (0, 0))[0] >= 10 and per[a["id"]][1] < 0.6 * per[a["id"]][0])] or pool
     used = lambda a: a.get("used", 0) if a.get("day") == day else 0
     # An account that ran out of time on a heavy job today goes last: a 20-minute timeout costs more than a slower pick.
     # Then the least busy; then used today weighted by rank, so work spreads while higher-ranked accounts take more.
@@ -1008,7 +1018,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             # A task needing a claude_only_mcp server never goes to Codex, Grok or OpenCode, nor one needing a server with an
             # mcp_kinds list to an account of another kind; a server without a list goes to any kind.
             only, kinds = data.get("claude_only_mcp", []), data.get("mcp_kinds", {})  # both set per server in Frugal Deck's MCP servers
-            pool = [a for a in order(data["accounts"], BUSY, level, data) if a["id"] not in tried and not (raw and agent(a["kind"]) in ("grok", "opencode", "antigravity"))
+            pool = [a for a in order(data["accounts"], BUSY, level, data, kind) if a["id"] not in tried and not (raw and agent(a["kind"]) in ("grok", "opencode", "antigravity"))
                     and not any(a["kind"] != "claude" and n in only or n in kinds and a["kind"] not in kinds[n] for n in servers) and not blocked(a, data)]
             if servers:  # frugal: Antigravity delegates do not take MCP servers yet.
                 if pool and all(a["kind"] == "antigravity" for a in pool):
@@ -1160,7 +1170,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
 SPEC = {
     "name": "delegate",
     "description": "Runs bounded work on the user's secondary accounts so this account's limits last: searches, reading or summarizing files, "
-                   "test or build runs, edits you can brief exactly. Independent pieces go in \"tasks\" and run in parallel. "
+                   "edits you can brief exactly. A lone test or build run stays here: its output comes back either way. Independent pieces go in \"tasks\" and run in parallel. "
                    "Keep design and the final check here; \"do it here\" means do it yourself. "
                    "A run stops at 10 minutes (heavy 20, max 30): split a brief bigger than that into parts.",
     # With many MCP servers Claude Code defers their tools behind ToolSearch; deferred, delegate went uncalled (2026-11-23: 0 of 5 chats).
@@ -1171,7 +1181,7 @@ SPEC = {
         "kind": {"type": "string", "enum": ["search", "edit", "run"], "description": "search: read-only. edit: changes files. run: runs commands and reports."},
         "check": {"type": "string", "description": "Bash command (Git Bash on Windows) that exits 0 when done right; only this brief's own files, never ones a parallel brief makes. With kind run: the command to run, once; put every command to run here, chained with &&. A pipe exits with its last stage: put `set -o pipefail;` first when piping a run into tail or head, or a failing run passes."},
         "cwd": {"type": "string", "description": "Directory the work happens in (sandbox root, check runs there). Default: the folder the check starts with `cd` into, else the session's project dir. Set it when the work is outside the project."},
-        "level": {"type": "string", "enum": LEVELS, "description": "light: searches, reads. standard: edits, test runs. heavy: hard multi-file work. max: after heavy failed. With kind run: the command's time limit, 10 minutes, heavy 20, max 30."},
+        "level": {"type": "string", "enum": LEVELS, "description": "light: searches, reads. standard: edits. heavy: hard multi-file work. max: after heavy failed. With kind run: the command's time limit, 10 minutes, heavy 20, max 30."},
         "effort": {"type": "string", "enum": EFFORTS[:-1], "description": "Overrides the effort of the level."},
         "mcp": {"type": "array", "items": {"type": "string"},
                 "description": "MCP servers of this session the task needs (the <name> in mcp__<name>__ tools). The delegate gets those servers' read-only tools only."},
@@ -1405,10 +1415,13 @@ def rule(event):
     first = s.get("announced") != ids
     DIR.mkdir(exist_ok=True)
     state(sid).write_text(json.dumps({**s, "announced": ids, "reads": 0, "shell": 0, "edits": 0, "delegated": 0, "agent": False}), encoding="utf-8")
+    if small(event):
+        return ""
     if first:
+        # The first prompt comes before any reply, so the model is not known yet: the model reads which half applies.
         only = deck_only()
-        return (f"frugal: secondary accounts are set up. Delegate every bounded task with {TOOL}, level per task; "
-                "keep here only design, judgment calls and the final check."
+        return (f"frugal: secondary accounts are set up. On Opus or Fable, delegate every bounded task with {TOOL}, level per task; "
+                f"keep here only design, judgment calls and the final check. A change across several files: read only what the brief needs, send the whole implementation as one edit job (files, exact change, a check that proves it) before editing here, then review its diff. On Haiku or Sonnet, work here; {TOOL} only when the user asks."
                 + (f" MCP servers for delegates only, not loaded here: {', '.join(only)}; name one in mcp when a task needs it." if only else "")
                 + where(event))
     line = nudge(s.get("reads", 0), s.get("shell", 0), s.get("delegated", 0))
@@ -1431,25 +1444,6 @@ def nudge(reads, shell, delegated):
 
 
 QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
-SHELL_C = re.compile(r"\b(bash|sh|zsh|pwsh|powershell|cmd)(\.exe)?\s+([-/]\w+\s+)*?([-/]c|-command)\s*$", re.I)
-
-
-def unquoted(cmd):
-    """The command with quoted arguments blanked: a commit message or an inline script's text is data. A quoted program, or the code
-    after bash -c, cmd /c or -Command, still runs."""
-    def keep(m):
-        before = cmd[:m.start()]
-        return m.group(0) if not before.strip() or re.search(r"(&&|\|\||[;|&(\n])[ \t]*$", before) or SHELL_C.search(before) else '""'
-    # A lookup (which tsc, Get-Command cargo) names a tool without running it.
-    return re.sub(r"\b(which|where\.exe|command\s+-v|Get-Command|gcm)\s+[^;&|\n]*", "", QUOTED.sub(keep, cmd), flags=re.I)
-
-
-def heavy(cmd):
-    head = unquoted(re.split(r"<<-?\s*['\"]?\w+", cmd)[0])  # a heredoc body is data, not a command run here
-    # ssh runs on another machine and may change it there or prompt for a key; CLAUDE_CONFIG_DIR= already uses another account
-    return bool(HEAVY_RUN.search(head)) and not re.search(r"\bssh\s", head) and "CLAUDE_CONFIG_DIR=" not in head
-
-
 def reads_only(cmd):
     """True when each command of a chain or pipeline only reads (cat, grep, ls, git log), with no redirect into a file."""
     if "<<" in cmd or "`" in cmd or "$(" in cmd:
@@ -1462,11 +1456,40 @@ def reads_only(cmd):
     return bool(parts) and all(READ_ONLY.match(p) for p in parts)
 
 
+def session_model(path):
+    """Model of the session's last reply, read from the transcript tail; "" before the first reply."""
+    try:
+        with open(path or "", "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - (1 << 21)))
+            m = re.findall(rb'"message":\{"model":"(claude-[^"]+)"', f.read())
+    except OSError:
+        return ""
+    return m[-1].decode() if m else ""
+
+
+def small(event):
+    """Haiku or Sonnet work here even with secondary accounts: briefing a delegate and checking its result cost about what the work
+    does (Sonnet deleg10 with accounts: 4 jobs in 20 sessions, one saving). The delegate tool stays for when the user asks."""
+    return bool(re.search(r"haiku|sonnet", session_model(event.get("transcript_path"))))
+
+
 def gate(event):
     """(reason to deny this tool call and send it to delegate, note added to context while it runs); None where nothing applies."""
-    if not active() or event.get("agent_id"):
+    if event.get("agent_id"):
         return None, None
     sid, tool, inp = event.get("session_id", ""), event.get("tool_name", ""), event.get("tool_input") or {}
+    edit = tool in EDITS and not OWN_FILE.search(inp.get("file_path") or inp.get("notebook_path") or "")
+    if not active() or small(event):
+        # Subagents here run on this account: on deleg10 they cost more than working alone (Haiku +29%, Sonnet +22%, Opus +14%).
+        # Opus and Fable keep them, on a cheaper model, so their own limits last.
+        if tool == "Agent":
+            model = session_model(event.get("transcript_path"))
+            if not re.search(r"opus|fable", model):
+                return "frugal: do this here; on this model subagents cost more than they save.", None
+            if inp.get("model") not in ("sonnet", "haiku"):
+                return "frugal: call Agent again with model \"sonnet\" for edits and code, or \"haiku\" for search and reading.", None
+        return None, None
     s = read_state(sid)
     reason = note = None
     # A denied read is repeated with the whole context re-read, so past the budget a read gets a note, and only one denial at
@@ -1482,25 +1505,19 @@ def gate(event):
                       "(kind \"search\", pieces in \"tasks\") and work from its summary. If it needs this conversation's context, repeat this call and it goes through.")
     if tool in ("Bash", "PowerShell"):
         cmd = inp.get("command", "")
-        # A background launch costs nothing while it runs; delegate would block on it and end it at its timeout.
-        if heavy(cmd) and not inp.get("run_in_background") and cmd not in s.get("waived", []):
-            s["waived"] = [*s.get("waived", []), cmd][-20:]
-            reason = (f"frugal: send this to {TOOL} with kind \"run\" and the exact command as \"check\" (with `set -o pipefail;` first if it pipes the run into tail or head); no \"task\" needed; "
-                      "it runs the command once in bash and returns its real exit code and output. If it says \"Do it here\", "
-                      "run the same command again and it goes through.")
-        elif reads_only(cmd):
+        if reads_only(cmd):
             count_read()
         else:
             s["shell"] = s.get("shell", 0) + 1
             if s["shell"] == SHELL_BUDGET + 1 and not s.get("delegated"):
-                note = (f"frugal: {SHELL_BUDGET} shell commands here this prompt already. Send bounded runs to {TOOL} (kind \"run\", the command as \"check\") "
-                        "and scripted changes as kind \"edit\"; keep here only what needs this conversation's judgment.")
+                note = (f"frugal: {SHELL_BUDGET} shell commands here this prompt already. Send scripted changes to {TOOL} as kind \"edit\" "
+                        "(a test or build run stays here); keep here only what needs this conversation's judgment.")
             if s["shell"] == 2 * SHELL_BUDGET + 1 and not s.get("delegated"):
-                reason = (f"frugal: {2 * SHELL_BUDGET} shell commands here this prompt and none delegated. Send bounded runs to {TOOL} (kind \"run\", the command as \"check\") "
-                          "and scripted changes as kind \"edit\". If this one needs this conversation's judgment, repeat it and it goes through.")
+                reason = (f"frugal: {2 * SHELL_BUDGET} shell commands here this prompt and none delegated. Send scripted changes to {TOOL} as kind \"edit\" "
+                          "(a test or build run stays here). If this one needs this conversation's judgment, repeat it and it goes through.")
     elif tool in ("Read", "Grep", "Glob"):
         count_read()
-    elif tool in EDITS and not OWN_FILE.search(inp.get("file_path") or inp.get("notebook_path") or ""):
+    elif edit:
         # Once per prompt: the retry counts again and goes through, and a prompt that already delegated is left alone.
         s["edits"] = s.get("edits", 0) + 1
         if s["edits"] == EDIT_BUDGET + 1 and not s.get("delegated"):
@@ -1972,6 +1989,14 @@ def selftest():
             a["used"] += 1
             picks.append(a["id"])
         assert picks.count("p") == 6 and picks.count("q") == 4, picks
+        rows = [{"id": f"e{i}", "status": "failed" if i < 6 else "done", "account": "o", "kind": "edit", "start": now} for i in range(10)]
+        rows += [{"id": f"s{i}", "status": "done", "account": "o", "kind": "search", "start": now} for i in range(10)]
+        rows += [{"id": "c1", "status": "done", "account": "c", "kind": "edit", "start": now}]
+        JOBS.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        assert job_stats("edit") == {"o": (10, 4), "c": (1, 1)} and job_stats("run") == {}
+        oc = [{"id": "o", "kind": "opencode"}, {"id": "c", "kind": "claude"}]
+        assert [a["id"] for a in order(oc, {}, "standard", None, "edit")] == ["c"] and order(oc[:1], {}, "standard", None, "edit")[0]["id"] == "o"
+        assert [a["id"] for a in ranked(oc, {}, "search")] == ["o", "c"] and [a["id"] for a in order(oc, {}, "standard", None, "search")] == ["o", "c"]
     finally:
         globals()["JOBS"] = saved_jobs
     assert "--effort" in argv_for(claude, "search", "haiku", "low") and "Bash Read Grep Glob" in argv_for(claude, "search", "haiku", "low")
@@ -2432,13 +2457,6 @@ def selftest():
     if os.name == "nt":
         assert Path(work_dir({"check": "cd /" + d[0].lower() + d[2:].replace("\\", "/") + " && t"})) == Path(d)
         assert system_dir(os.path.join(os.environ["SystemRoot"], "System32")) and not system_dir(d)
-    assert heavy("cd x && npm test") and not heavy("python - <<'EOF'\nnpm test\nEOF")
-    assert heavy("python bench.py run") and not heavy("cat core.md && grep -n t8 bench.py") and not heavy("ssh vps 'cd app && go test ./...'")
-    assert not heavy("git commit -m \"fix: npm test flake\"") and not heavy("node -e \"s = s.replace('cargo test', x)\" && git diff --stat")
-    assert heavy("bash -c 'npm test'") and heavy("cmd /c \"cargo build\"") and heavy("cd \"C:\\My Dir\" && cargo test") and heavy("echo 'x' ; npm test")
-    assert not heavy("cat build.gradle.kts gradle.properties jest.config.js; ls ~/.gradle/caches") and not heavy("which tsc npx 2>&1 | head -2")
-    assert not heavy("cat gradle.properties | head; find . -path ./gradle -prune -o -name \"*.yml\" -print") and heavy("gradle build")
-    assert heavy("./gradlew.bat -q compileJava") and heavy("S=\"x\"\nnpx -y -p typescript tsc -p \"$S\"") and heavy("node_modules/.bin/jest")
     # edits: the one past the budget goes to delegate once per prompt, and never after this prompt delegated
     was_active, sid = globals()["active"], "selftest-edits"
     globals()["active"] = lambda: True
@@ -2462,17 +2480,40 @@ def selftest():
         assert delegate({"kind": "edit"}).startswith('frugal: put the brief in "task"')
         # reads and shell commands: one denial far past the budget, and never after this prompt delegated
         for sid, key, limit, kind, call in (("selftest-reads", "reads", 3 * EXPLORE_BUDGET, "search", {"tool_name": "Read", "tool_input": {"file_path": "a"}}),
-                                            ("selftest-shell", "shell", 2 * SHELL_BUDGET, "run", {"tool_name": "Bash", "tool_input": {"command": "python x.py"}})):
+                                            ("selftest-shell", "shell", 2 * SHELL_BUDGET, "edit",{"tool_name": "Bash", "tool_input": {"command": "python x.py"}})):
             state(sid).write_text(json.dumps({key: 0}), encoding="utf-8")
             ev = {"session_id": sid, **call}
             assert all(gate(ev)[0] is None for _ in range(limit)) and f'kind "{kind}"' in gate(ev)[0] and gate(ev)[0] is None
             state(sid).write_text(json.dumps({key: limit, "delegated": 1}), encoding="utf-8")
             assert gate(ev)[0] is None
             state(sid).unlink()
+        # Haiku and Sonnet: no budgets, notes, denials or announcement with accounts either; Agent is still denied
+        with tempfile.TemporaryDirectory() as folder:
+            t = Path(folder) / "t.jsonl"
+            t.write_text('{"message":{"model":"claude-sonnet-5-5"}}', encoding="utf-8")
+            ev = {"session_id": "selftest-small", "tool_name": "Edit", "tool_input": {"file_path": "a"}, "transcript_path": str(t)}
+            assert all(gate(ev) == (None, None) for _ in range(EDIT_BUDGET + 2)) and "do this here" in gate({**ev, "tool_name": "Agent"})[0]
+            assert rule(ev) == "" and "On Haiku or Sonnet, work here" in rule({"session_id": "selftest-small2"})
+            state("selftest-small").unlink(missing_ok=True)
+            state("selftest-small2").unlink(missing_ok=True)
         sid = "selftest-edits"  # the one the cleanup below removes
     finally:
         globals()["active"] = was_active
         state(sid).unlink(missing_ok=True)
+    was_load = globals()["load"]
+    try:
+        globals()["load"] = lambda: {"accounts": []}
+        assert "do this here" in gate({"session_id": "s", "tool_name": "Agent", "tool_input": {}})[0]
+        with tempfile.TemporaryDirectory() as folder:
+            t = Path(folder) / "t.jsonl"
+            ag = {"session_id": "s", "tool_name": "Agent", "transcript_path": str(t), "tool_input": {"model": "sonnet"}}
+            for model, ok in (("claude-sonnet-5-5", False), ("claude-haiku-5-5", False), ("claude-opus-5-5", True), ("claude-fable-5-2", True)):
+                t.write_text('{"message":{"model":"%s"}}' % model, encoding="utf-8")
+                assert (gate(ag) == (None, None)) == ok, model
+            assert "sonnet" in gate({**ag, "tool_input": {}})[0] and "haiku" in gate({**ag, "tool_input": {"model": "opus"}})[0]
+        assert gate({"session_id": "s", "tool_name": "Edit", "tool_input": {"file_path": "a"}}) == (None, None)
+    finally:
+        globals()["load"] = was_load
     # MCP listing against a local server: Cloudflare (error 1010) refuses urllib's default agent, so it must send its own.
     import http.server
     agents = []
