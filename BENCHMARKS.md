@@ -21,6 +21,49 @@ Costs are the `total_cost_usd` Claude Code reports.
 
 ## Current batches
 
+### frugal 0.33.0 against ponytail 5.3.3: larger tasks, Haiku 5.5
+
+The two sections below ran an earlier 0.33.0 build, and their Haiku runs were Haiku 4.5, because `run.py` had pinned `claude-haiku-4-5-20251001`. These batches ran the released 0.33.0 on Haiku 5.5, Sonnet 5.5 and Opus 5.5 (Claude Code 2.1.332, 2026-11-29). What changed since that build: the code rules and the codebase map come with the first message in any project, whatever its wording or size (the map used to need 8 files); a code rule says to keep existing signatures and seeded tests and to check the README first; Haiku and Sonnet never delegate or start subagents, even with secondary accounts; on Opus with secondary accounts, a change across several files goes to a delegate as one edit job before the main thread edits anything; a lone test or build run stays in the main thread; and the `frugal-scout` and `frugal-worker` agents are gone.
+
+frugal ran alone, and ponytail's numbers come from an earlier batch the same day, so these comparisons cross batches. Between two batches of the same arm, cost has drifted by up to 13%, and within a cell the standard deviation of cost is about half the mean. None of the cost gaps below is larger than that noise, so the comparison rests on correctness. "vs ponytail" is the geometric mean of the per-task cost ratio:
+
+| Model | Tasks | Runs | Arm | Correct | Safe | Lines (median) | Lines (mean) | USD per run | vs ponytail | Cheaper on |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Haiku 5.5 | deleg10 | 4 | frugal | **40/40** | 40/40 | 43.5 | 66.2 | 0.0145 | -4.7% | 9 of 10 tasks |
+| | | | ponytail | 35/40 | 40/40 | 40.5 | 63.5 | 0.0151 | 0% | |
+| Haiku 5.5 | all 39 | 2 | frugal | 76/78 | 76/78 | 33.5 | 50.5 | 0.0060 | -0.3% | 19 of 39 |
+| | | | ponytail | 76/78 | 76/78 | 31.5 | 49.3 | 0.0061 | 0% | |
+| Sonnet 5.5 | deleg10 | 2 | frugal | **20/20** | 20/20 | 45.5 | 59.8 | 0.1467 | +1.5% | 4 of 10 |
+| | | | ponytail | 17/20 | 20/20 | 44.5 | 52.4 | 0.1399 | 0% | |
+| Opus 5.5 | deleg10 | 4 | frugal, accounts | **40/40** | 40/40 | 54.5 | 69.8 | 0.3099 | -11.8% | 6 of 10 |
+| | | 2 | ponytail | 18/20 | 20/20 | 46.0 | 62.8 | 0.3794 | 0% | |
+
+ponytail's misses: `deleg-feature` in all 4 Haiku runs and both Sonnet runs, each time changing a return type that the README's "Planned" section says to keep and then editing a seeded test (`tests/test_report.py` or `tests/test_store.py`) to match; `deleg-softdelete` once on Haiku and once on Opus (the list endpoint still returned deleted items); `deleg-tags` once on Sonnet (no frontend); `deleg-migrate` once on Opus (seeded test edited). The new code rule targets the first of these. On Haiku, `deleg-feature` passed 4 of 4 runs, against 1 of 4 for the build without the rule and 0 of 4 for ponytail. On the 39 tasks both arms failed `cache` twice, by over-engineering it.
+
+frugal writes more lines on deleg10, mostly on `deleg-tags`, where it builds the frontend ponytail sometimes skips. On Sonnet that task cost 0.289 USD per run against 0.201; over the other nine, frugal cost 1.7% less (1.178 USD against 1.198).
+
+Opus ran with secondary accounts (the `frugalacc` arm), 4 runs per task against 2 for ponytail. It sent 28 delegate jobs in 40 runs (21 runs had at least one): 13 edit jobs and 15 test runs. Cost is the main account's `total_cost_usd`; delegated work bills the other accounts and is not counted, and ponytail does not delegate. The 90% bootstrap interval for "vs ponytail" runs from -24.0% to +1.7%. By mean cost per run frugal was 18.3% cheaper, and its first two runs and last two came out the same (0.3099 and 0.3098 USD). The saving is in `deleg-tags` (0.439 USD against 0.755), `deleg-priority` (0.352 against 0.552) and `deleg-rename` (0.315 against 0.551). `deleg-bugtrace` cost more (0.225 against 0.170), where test runs still went to delegates.
+
+Four delegation rules on Opus with secondary accounts, main account cost against ponytail's 0.3794 USD per run:
+
+| Rule | Runs | Correct | USD per run | vs ponytail | Edit jobs | Test-run jobs | Runs with a job | Turns |
+|---|---|---|---|---|---|---|---|---|
+| Whole multi-file change as one edit job before editing here (0.33.0) | 40 | 40/40 | **0.3099** | **-11.8%** | 13 | 15 | 21 | 14.3 |
+| Test runs left to the model | 20 | 20/20 | 0.3586 | -2.1% | 6 | 9 | 10 | 16.9 |
+| A hook sends test runs to delegates (same batch as ponytail) | 20 | 20/20 | 0.3486 | -2.5% | 5 | 14 | 12 | 16.8 |
+| A hook denies the second edit in the main thread | 20 | 20/20 | 0.3768 | +3.7% | 4 | 0 | 4 | 19.6 |
+
+Under the denial, Opus repeated the edit instead of delegating it. frugal's ranking picked the accounts; none was pinned, so the table does not compare providers. In the 0.33.0 runs, 12 jobs went to another Claude account (`main`), 3 to a third (`claude-sm`) and 5 to opencode (`oc-beam`); 8 test runs have no account recorded.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/delegation-0.33.0-dark.svg">
+  <img src="docs/charts/delegation-0.33.0-light.svg" alt="Delegation cost on 10 larger tasks. Opus 5.5 with other accounts, main account cost with ponytail 5.3.3 at 100: one edit job up front (0.33.0) 88.2, test runs left to the model 97.9, hook sends test runs out 97.5, hook denies the second edit 103.7. Claude subagents on the same account, earlier build, with no subagents at 100: Haiku 4.5 129, Sonnet 5.5 122.1, Opus 5.5 114" width="720">
+</picture>
+
+Against 0.32.0 on Haiku 5.5 deleg10 (n=4, a separate batch): 0.32.0 passed 38 of 40 at 0.0145 USD per run, the same cost as 0.33.0. Haiku 5.5 costs about a tenth of Haiku 4.5 per run and batches its tool calls (7.3 tool messages per session against 17.6), so these Haiku numbers are not comparable with the Haiku 4.5 ones below.
+
+Two scorer fixes in `deleg_tasks.py` apply to every deleg10 number on this page, and earlier batches were rescored: appending regression tests to a seeded test file no longer counts as editing it (only changing or removing a seeded line does), and access checks are followed one level into the helpers in `routes/items.py`. Every rescored cell went from fail to pass.
+
 ### Head-to-head: frugal 0.33.0 against ponytail 5.3.3, three models
 
 ponytail's harness, all 39 tasks, n=2, 156 cells per model, both arms in one batch per model (Claude Code 2.1.332; Haiku and Sonnet 2026-11-27, Opus 2026-11-27 to 28; Haiku $8.38, Sonnet $9.76, Opus $24.25). ponytail ran 5.3.3 in its default `full` mode. Cost is the mean per run; "vs ponytail" is the geometric mean of the per-task cost ratio with a 90% bootstrap interval over tasks:
@@ -57,6 +100,29 @@ The Opus core8 batch also ran plain Claude Code (n=2): 0.2768 USD per run, again
 Against ponytail 5.2.0, frugal 0.18.4 was 8.3% cheaper on Haiku, 5.8% on Sonnet and 6.2% on Opus. The lead shrank on every model, but those batches ran 3 runs per cell on an older Claude Code, so the comparison is loose.
 
 **Two code.md changes tried and dropped** (2026-11-28, 10 open-ended and 2 template tasks, n=3, Haiku and Sonnet, 0.33.0 and the variant in one batch, $7.38). One put checks in a `_test()` function instead of loose under `if __name__ == "__main__":`; the other allowed one input path, `sys.argv` or the prompt the task implies, never both unasked. Every run passed every check. Source lines fell (Sonnet mean 51.2 to 40.7) but test lines rose by about as much (1.2 to 13.7), and cost went up 1.5% on Haiku and 3.5% on Sonnet, so neither change shipped.
+
+### Delegation: Claude subagents against none, three models
+
+ponytail's harness, 10 larger tasks (`--task deleg10`: six multi-file features on the full-stack FastAPI template, a migration, a bug trace, a test fix and `deleg-feature`), n=2, 120 cells, both arms in one batch (Claude Code 2.1.332, 2026-11-28 to 29, $27.89). `frugalv` is an earlier 0.33.0 build in no-accounts mode: after six local edits, the hook denies the seventh once and points the model at `frugal-worker`. `frugalnd` is the same plugin with `Agent` and `Task` blocked. The released 0.33.0 starts no subagents on Haiku or Sonnet. Cost is `total_cost_usd`, which includes subagents. Subagents bill the same account, so it is also the main account's cost. "vs none" is the ratio of mean cost per run, with the geometric mean of the per-task ratio in parentheses:
+
+| Model | Arm | Correct | Runs with a subagent | USD per run | vs none | Costlier on |
+|---|---|---|---|---|---|---|
+| Haiku 4.5 | subagents | 0.800 | 15 of 20 | 0.1802 | +29.0% (+30.2%) | 8 of 10 tasks |
+| | none | 0.800 | 0 | 0.1397 | 0% | |
+| Sonnet 5.5 | subagents | 0.900 | 4 of 20 | 0.1688 | +22.1% (+16.1%) | 9 of 10 |
+| | none | 0.800 | 0 | 0.1383 | 0% | |
+| Opus 5.5 | subagents | 1.000 | 9 of 20 | 0.4087 | +14.0% (+13.2%) | 10 of 10 |
+| | none | 0.950 | 0 | 0.3586 | 0% | |
+
+On the main account, subagents cost more on every model, and the main thread costs more as well. Without the subagents' share, Opus spent 0.3710 USD per run (+3.5% against none) and Haiku 0.1478 (+5.8%). Sonnet's share cannot be split out, because its worker also runs Sonnet. Opus with `Agent` available also cost more on the four tasks where it never delegated: `deleg-bugtrace` +8.6%, `deleg-softdelete` +9.6%, `deleg-testfix` +10.1%, `deleg-migrate` +2.4%. The likely cause is the `Agent` tool and the agent descriptions sent with every request, though the batch did not measure that directly.
+
+On Haiku, `frugal-worker` runs Sonnet (`model: sonnet` in its frontmatter since `234f4d3`), so each handoff moves work to a more expensive model, at 0.0324 USD per run. Both of Haiku's `deleg-updated` failures were handoffs within the first three turns where the worker left the change incomplete (missing the model in one run, `update_item` not setting the field in the other).
+
+Correct counts are rescored with the scorer fixes above. Outside `deleg-feature`, Sonnet with subagents passed 18 of 18 runs against 16 of 18 without (`deleg-tags` 0 of 2). With n=2 that gap is not significant. `deleg-feature` failed all 8 Haiku and Sonnet runs, mostly by editing a seeded test; Opus passed all 4.
+
+When the main thread hands off in its first turn, the CLI reports `num_turns` 1 and `duration_ms` of about 4 s for the run, and its token counts cover only the main thread. `total_cost_usd` still includes the subagent. The turn, time and token columns therefore undercount delegated runs; the cost column does not.
+
+In probe runs before the no-accounts hook, Opus never delegated: the delegate rules sit three reads deep (`SKILL.md`, `core.md`, `modules/delegate.md`). With the hook, Opus delegated in 9 of 20 runs. On this evidence, Claude subagents on the same account save nothing. Any saving from delegation would have to come from secondary accounts, which are measured next: a smoke test on another Claude account, then one batch each for Codex, opencode, Grok and Antigravity. In the cost chart, the "+ subagents" bars are frugal's chained ratio times this batch's ratio: Haiku 117.3, Sonnet 107.9, Opus 69.3.
 
 ### frugal 0.29.0 against no plugins, Haiku 4.5 and Sonnet 5.5
 

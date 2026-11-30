@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 546" width="720" height="546" role="img" aria-labelledby="t d">
+<title id="t">Delegation cost on 10 larger tasks</title>
+<desc id="d">Delegation cost on 10 larger tasks, lower is cheaper. Opus 5.5 with other accounts: main account cost, ponytail 5.3.3 = 100: One edit job up front (0.33.0) 88.2; Test runs left to the model 97.9; Hook sends test runs out 97.5; Hook denies the 2nd edit here 103.7. Claude subagents on the same account, earlier build: no subagents = 100: Haiku 4.5 129; Sonnet 5.5 122.1; Opus 5.5 114.</desc>
+<style>
+svg { --ink: #1f2328; --muted: #59636e; --rule: #d1d9e0; --accent: #a86a12; --s1: #8c959f; --s2: #c9d1d9;
+  --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
+.title { font-size: 17px; font-weight: 600; }
+.sub, .tick, .note, .pend { font-size: 12px; fill: var(--muted); }
+.mid { text-anchor: middle; } .end { text-anchor: end; }
+.grid { stroke: var(--rule); stroke-width: 1; } .ref { stroke: var(--muted); stroke-width: 1.5; }
+.b0 { fill: var(--s2); } .b1 { fill: var(--s1); } .b2 { fill: var(--accent); } .b3 { fill: var(--accent); fill-opacity: 0.45; }
+.p { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
+</style>
+<text class="title" x="16" y="28">Delegation cost on 10 larger tasks</text>
+<text class="sub" x="16" y="48">Lower is cheaper. ponytail's harness, deleg10, 2 or 4 runs per task, 2026-11-28 and 29.</text>
+<text x="16" y="82" style="font-weight:600">Opus 5.5 with other accounts: main account cost, ponytail 5.3.3 = 100</text>
+<line class="grid" x1="270.0" x2="270.0" y1="96" y2="272"/><text class="tick mid" x="270.0" y="288">0</text>
+<line class="grid" x1="410.0" x2="410.0" y1="96" y2="272"/><text class="tick mid" x="410.0" y="288">50</text>
+<line class="ref" x1="550.0" x2="550.0" y1="96" y2="272"/><text class="tick mid" x="550.0" y="288">100</text>
+<line class="grid" x1="690.0" x2="690.0" y1="96" y2="272"/><text class="tick mid" x="690.0" y="288">150</text>
+<text x="16" y="111">One edit job up front (0.33.0)</text><text class="note" x="16" y="127">40 runs: 13 edit jobs, 15 test runs</text><rect class="b2" x="270" y="100" width="247.0" height="20" rx="2"/><text x="523.0" y="115">88.2</text>
+<text x="16" y="155">Test runs left to the model</text><text class="note" x="16" y="171">20 runs: 6 edit jobs, 9 test runs</text><rect class="b3" x="270" y="144" width="274.1" height="20" rx="2"/><text x="550.1" y="159">97.9</text>
+<text x="16" y="199">Hook sends test runs out</text><text class="note" x="16" y="215">20 runs, same batch as ponytail</text><rect class="b3" x="270" y="188" width="273.0" height="20" rx="2"/><text x="549.0" y="203">97.5</text>
+<text x="16" y="243">Hook denies the 2nd edit here</text><text class="note" x="16" y="259">20 runs: 4 edit jobs</text><rect class="b3" x="270" y="232" width="290.4" height="20" rx="2"/><text x="566.4" y="247">103.7</text>
+<text x="16" y="316" style="font-weight:600">Claude subagents on the same account, earlier build: no subagents = 100</text>
+<line class="grid" x1="270.0" x2="270.0" y1="330" y2="462"/><text class="tick mid" x="270.0" y="478">0</text>
+<line class="grid" x1="410.0" x2="410.0" y1="330" y2="462"/><text class="tick mid" x="410.0" y="478">50</text>
+<line class="ref" x1="550.0" x2="550.0" y1="330" y2="462"/><text class="tick mid" x="550.0" y="478">100</text>
+<line class="grid" x1="690.0" x2="690.0" y1="330" y2="462"/><text class="tick mid" x="690.0" y="478">150</text>
+<text x="16" y="345">Haiku 4.5</text><text class="note" x="16" y="361">20 runs, 15 with a subagent</text><rect class="b1" x="270" y="334" width="361.2" height="20" rx="2"/><text x="637.2" y="349">129</text>
+<text x="16" y="389">Sonnet 5.5</text><text class="note" x="16" y="405">20 runs, 4 with a subagent</text><rect class="b1" x="270" y="378" width="341.9" height="20" rx="2"/><text x="617.9" y="393">122.1</text>
+<text x="16" y="433">Opus 5.5</text><text class="note" x="16" y="449">20 runs, 9 with a subagent</text><rect class="b1" x="270" y="422" width="319.2" height="20" rx="2"/><text x="595.2" y="437">114</text>
+<text class="note" x="16" y="498">Opus rows: geometric mean of the per-task cost ratio; delegates bill the other accounts and are not counted.</text>
+<text class="note" x="16" y="518">Subagent rows: mean cost per run, subagents included, since they bill the same account.</text>
+</svg>
