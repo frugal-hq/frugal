@@ -873,6 +873,8 @@ def run_check(check, cwd, timeout=300):
     sh = bash()
     if not sh:
         return 127, "bash not found; on Windows it comes with Git for Windows"
+    if re.search(r"\|\s*tail\b", check) and "pipefail" not in check:
+        check = "set -o pipefail; " + check  # `pytest | tail` exited 0 with FAILED in its output (deleg10 testfix); tail reads all input, so no SIGPIPE
     r = run_tree([sh, "-c", check], timeout, cwd=cwd)
     if r is None:
         return 124, f"check timed out after {timeout // 60} minutes"
