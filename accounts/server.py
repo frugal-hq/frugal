@@ -910,6 +910,9 @@ def run_brief(text, check, level, effort, cwd, job):
         return do_here(check, code, out, job)
     if code == 0:
         return f"frugal: check `{check}` exited 0, passed:\n{out[-300:]}"
+    if len(out) <= 4000 and out.count("\n") <= 60:  # short output says it all: an agent explaining it cost 50-130k tokens and ~10 s per failure (deleg10 bugtrace)
+        job["cause"] = "code" if CHECK_ERROR.search(out) else "brief"
+        return f"frugal: check `{check}` exited {code}: {out}"
     notes = brief(f"{text}\n\nThe command `{check}` already ran and exited {code}. The end of its output:\n{out[-8000:]}\n\n"
                   "Find the cause of each failure from this output and the code. Do not run the command again, and do not change any file.",
                   "search", None, level, effort, cwd, job=job)
@@ -2577,11 +2580,15 @@ def selftest():
         assert r.startswith("frugal: check") and "exited 0, passed" in r and "ran-2" in r and not prompts, r
         r = brief("fix x", "edit", "echo ok", None, None, ".")  # case 2: the agent gets the check
         assert "echo ok" in prompts[-1] and "exited 0, passed" in r, r
-        r = brief("run the tests", "run", "echo boom; exit 1", None, None, ".")  # case 3: the agent's PASS never becomes the result
+        n = len(prompts)
+        r = brief("run the tests", "run", "echo boom; exit 1", None, None, ".")  # case 3: short output comes back raw, no agent
+        assert "exited 1: boom" in r and "Agent notes" not in r and len(prompts) == n and outcome(r, {}) == "failed", r
+        assert run_check("(echo FAILED; exit 1) | tail -5", ".")[0] == 1  # a piped run into tail keeps its exit code
+        r = brief("run the tests", "run", "seq 1 100; exit 1", None, None, ".")  # long output: the agent's PASS never becomes the result
         head, _, notes = r.partition("Agent notes")
-        assert "exited 1: boom" in head and "no error in the output" in head and "PASS" not in head and "PASS" in notes, r
+        assert "exited 1:" in head and "no error in the output" in head and "PASS" not in head and "PASS" in notes, r
         assert outcome(r, {"account": "stub"}) == "failed", r
-        assert "exit 1" in prompts[-1] and "boom" in prompts[-1]
+        assert "exit 1" in prompts[-1] and "100" in prompts[-1]
         n = len(prompts)
         r = brief("run the tests", "run", "no-such-command-frugal", None, None, ".")  # missing tool: do it here, no agent
         assert "exited 127" in r and "Do it here" in r and len(prompts) == n, r
