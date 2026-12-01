@@ -29,7 +29,7 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;f
 <text class="grp" x="376.0" y="390" text-anchor="middle">frugal alone</text>
 <text class="sub" x="376.0" y="406" text-anchor="middle">subagents only</text>
 <path class="fru" d="M460.0 368.0V284.3Q460.0 284.3 460.0 284.3H536.0Q536.0 284.3 536.0 284.3V368.0Z"/>
-<path class="sec" d="M460.0 282.3V217.6Q460.0 213.6 464.0 213.6H532.0Q536.0 213.6 536.0 217.6V282.3Z"/>
+<path class="sec" d="M479.0 282.3V217.6Q479.0 213.6 483.0 213.6H513.0Q517.0 213.6 517.0 217.6V282.3Z"/>
 <text class="best" x="498.0" y="207.6" text-anchor="middle">84% total</text>
 <text class="best" x="546.0" y="330.1">46% main account</text>
 <text class="val" x="546.0" y="246.0">+38% secondary account</text>
