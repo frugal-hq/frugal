@@ -1,17 +1,23 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/frugal-mark-amber.svg">
-  <img src="docs/brand/frugal-mark.svg" alt="frugal logo" width="72">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/frugal-mark-amber.svg">
+    <img src="docs/brand/frugal-mark.svg" alt="frugal logo" width="96">
+  </picture>
+</p>
 
-# frugal
+<h1 align="center">frugal</h1>
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue)](#versions)
-[![License: MIT](https://img.shields.io/github/license/frugal-hq/frugal)](LICENSE)
-[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](#install)
+<p align="center">A low-token working mode for Claude Code.</p>
 
-A low-token working mode for Claude Code. Type `/frugal` and it stays on for the rest of the session.
+<p align="center">
+  <a href="#versions"><img src="https://img.shields.io/badge/version-1.0.0-blue" alt="Version 1.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/frugal-hq/frugal" alt="License: MIT"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin"></a>
+</p>
 
-Most of a session's bill is input: every call re-reads the system prompt, the history, and every file and tool result in context. frugal keeps that context small and makes fewer calls, and keeps replies short.
+frugal makes Claude Code spend fewer tokens on the same work. Type `/frugal` once and it stays on for the rest of the session.
+
+Most of what a session costs is input: every call re-reads the system prompt, the history, and every file and tool result so far. frugal keeps that context small, makes fewer calls and keeps replies short. On Opus it can also hand larger changes to other accounts you own, so your main account's limits last longer.
 
 ## Install
 
@@ -47,124 +53,334 @@ frugal covers what caveman and ponytail do. If they are enabled, disable them: t
 
 ## What it does
 
-- **Small, loaded per task.** `/frugal` loads a 3KB skill. Rules for longer tasks (`core.md`), code (`code.md`) and modules (analysis, delegation, reviews, session handoffs) load only when a task needs them, and a hook never pastes rules already in context. Force a module with `/frugal analysis` or `/frugal coding agents`.
-- **Short replies, exact facts.** No filler, terms and numbers kept exact, APIs and versions verified instead of guessed. It builds the sensible default instead of stopping to ask.
-- **Minimal code that keeps quality.** Reuse first, stdlib before new dependencies, root-cause fixes, one runnable check. It never cuts validation, security, accessibility, or error handling that prevents data loss.
-- **Cheaper models for bounded work.** Searches go to a `haiku` subagent and bounded edits to `sonnet`, passed per call, so your settings do not change.
-- **Session handoffs.** Past 150k tokens of context, and again every 50k, it ends at a natural break with a block to paste into a fresh chat.
-- **Opt-in extras.** A humanizer for text people read, and a `commits` skill that follows your repo's commit convention.
-
-## Secondary accounts
-
-Other Claude logins, Codex, Grok, Antigravity, OpenCode, and pay-per-token API keys (Gemini among them) can take the bounded work, so the main account's limits last. Set them up with `/frugal:accounts`:
-
-| Command | Needs |
-|---|---|
-| `add claude <id>` | Its own config in `~/.claude-<id>`, so it never touches the main login |
-| `add codex <id>` | The Codex login on this machine |
-| `add grok <id>` | A Grok login |
-| `add antigravity <id> [--paid]` | A Google account, signed in through Antigravity's `agy` in the browser; `--paid` only on a paid Google plan, since Antigravity collects interactions for training by default |
-| `add opencode <id> <provider/model>` | Free models need no login |
-| `add api <id> <provider> <model> [--limit <usd> <period>] [--paid]` | An API key on stdin, never argv, for any models.dev provider, run through OpenCode; a Gemini key is provider `google`, and `--paid` (google only) marks a key with billing on, since Google trains on free-tier API traffic |
-
-Accounts that may train on your data (unpaid google keys, unpaid Antigravity, OpenCode Zen models that train) are blocked until `training all` or `training some <id>...` allows them; `training` prints the setting and those accounts, `training off` blocks them again, and Frugal Deck's Settings set the same. Old Gemini CLI accounts with an API key become `google` api accounts on their own.
-
-`add` installs a missing CLI with `npm install -g` when Node.js is on the PATH (Antigravity with Google's installer), and a second Codex or Grok account gets its own home in `~/.frugal/<kind>-<id>`. `status <id>` and `login-command <id>` print JSON, which Frugal Deck uses to add and sign in every account kind.
-
-With an account set up, the `delegate` tool sends each task to the least-used account, in parallel for independent pieces. Heavy work goes to Codex, then Grok, then Claude, then Antigravity, never to OpenCode or API keys. A failed try moves to another provider, a timed-out one moves up a level, and every try is logged in `~/.frugal/jobs.jsonl`. A task gets only the MCP servers it names, with their read-only tools, on every account kind except Antigravity; a server listed as Claude-only goes only to Claude, and one with a list of account kinds in Frugal Deck only to those kinds. Needs `python` on the PATH; [Frugal Deck](https://github.com/frugal-hq/deck) shows the tasks of each chat.
+- **Loads only what a task needs.** It starts with a 3KB skill. Rules for code, reviews, delegation and long sessions load when a task calls for them.
+- **Short replies, exact facts.** No filler. Names, numbers and versions stay exact and get checked instead of guessed.
+- **Small code that keeps quality.** It reuses what the project has, fixes the root cause and adds one runnable check. Validation, security, accessibility and error handling that prevents data loss are never cut.
+- **Other accounts for larger changes.** On Opus with [secondary accounts](#secondary-accounts), a delegate reads the code and writes a multi-file change, and the main thread reviews the diff.
+- **Session handoffs.** Past 150k tokens of context it stops at a natural break and gives you a block to paste into a new chat.
+- **Extras.** A humanizer for text people read, and a `commits` skill that follows your repo's commit style.
 
 ## Results
 
+### Against Claude Code, caveman and ponytail
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/cost-1.0.0-dark.svg">
-  <img src="docs/charts/cost-1.0.0-light.svg" alt="frugal 1.0.0 against ponytail 5.3.3 on 10 larger tasks. Runs that passed every check: Haiku 5.5 100% against 90%, Sonnet 5.5 100% against 85%, Opus 5.5 100% against 87%. Main-account cost against ponytail: Haiku -5% and Sonnet +2% (within noise), Opus with other accounts -46%" width="720">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/tools-1.0.0-dark.svg">
+  <img src="docs/charts/tools-1.0.0-light.svg" alt="39 tasks. Runs that passed every check and cost against plain Claude Code. Haiku 4.5: Claude Code 99%, caveman 96% (+6%), ponytail 97% (-3%), frugal 100% (0%). Sonnet 5.5: Claude Code 100%, caveman 99% (+24%), ponytail 99% (-10%), frugal 100% (0%). Opus 5.5, 8 tasks: Claude Code 94%, caveman not run (estimate +15%), ponytail 100% (-38%), frugal 100% (-42%)" width="720">
 </picture>
 
-frugal 1.0.0 on ten larger multi-file tasks (2026-11-29 and 30): it passed 40 of 40 runs on Haiku 5.5 and 20 of 20 on Sonnet 5.5 and Opus 5.5, where ponytail 5.3.3 passed 36 of 40, 17 of 20 and 19 of 20. On Haiku and Sonnet the cost was about the same (-4.7% and +1.5%, inside the noise). On Opus with secondary accounts, frugal cost the main account 46.8% less per task (45.5% in a rerun with both in one batch, 3 runs each, where frugal passed 30 of 30 and ponytail 26 of 30), because the main thread no longer reads the files of a multi-file change: it sends the request to a delegate, which reads the code and designs the change. With the delegate's own cost added (a Claude account on Sonnet), the total was 0.37 USD per run against 0.38 for ponytail; with a Codex delegate the main account saved the same. On all 39 tasks on Haiku 5.5 the two tied. The final build's Sonnet rerun passed 17 of 20 (`deleg-tags` twice without the frontend, `deleg-feature` once), the misses ponytail also has; on `deleg-tags` the earlier build that passed it did no better in the same batch (1 of 4 each); see [BENCHMARKS.md](BENCHMARKS.md).
+On 39 tasks from ponytail's own benchmark, frugal passed every check on all three models. On Opus it cost 42% less than plain Claude Code. On Haiku and Sonnet it cost about the same, and caveman cost more on both.
 
-An earlier 1.0.0 build against ponytail 5.3.3 (2026-11-27 and 28, 39 tasks, 2 runs each, Haiku 4.5): 6.2% cheaper on Haiku, 2.1% on Sonnet and 1.1% on Opus, and every 90% interval crosses zero, so on cost the two are level. frugal failed no correctness check on any model; ponytail failed `vibe-rename` twice on Haiku, and each missed one Haiku safety check. frugal stays ahead on template features (4 to 25% cheaper); on open-ended tasks and fixes the two cost about the same and ponytail writes slightly less code.
+### Opus with and without secondary accounts
 
-On ponytail's own harness (39 tasks, 3 runs each), frugal 0.18.4 passed every check on all three models. It cost 38% less than plain Claude Code on Opus and 5.8 to 8.3% less than ponytail 5.2.0 on every model. Plain Claude Code missed checks on Haiku in 10 of 117 runs.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/accounts-1.0.0-dark.svg">
+  <img src="docs/charts/accounts-1.0.0-light.svg" alt="Opus 5.5 on 10 larger tasks. Runs that passed every check and main-account cost against plain Claude Code: Claude Code 90%; ponytail 5.3.3 87% (-17%); frugal without accounts 100% (-18%); frugal 1.0.0 with secondary accounts 100% (-54%)" width="720">
+</picture>
 
-frugal 0.29.0 (2026-11-20, 39 tasks, 2 runs each) cost 2.4% less than plain Claude Code on Haiku and 4.5% less on Sonnet, with half the lines; on Haiku it missed 2 checks in 78 runs against 4 for plain Claude Code. The gap narrowed since 0.18.4 mostly because plain Claude Code got cheaper (22% on Sonnet).
+On ten larger tasks that touch several files, frugal passed every run. On its own it saves about what ponytail saves. With a secondary account doing the reading and writing, the main account paid 54% less than plain Claude Code, and about 27% less counting both accounts.
 
-**Where it loses.** Short one-off tasks cost 7 to 10% more than no plugins (0.25.2, four tasks, n=5): loading frugal adds 650 to 1,450 input tokens per call, which a 3-call task cannot win back. Long sessions and heavy tasks pay it back.
+Short one-off tasks cost 7 to 10% more with frugal: loading it adds tokens that a 3-call task cannot win back. [BENCHMARKS.md](BENCHMARKS.md#the-readme-charts) explains how each chart was measured, with every batch and per-task table.
 
-Every number comes from headless Claude Code runs, checked automatically, with all arms in the same batch. Methods, per-task tables, and how to reproduce them are in [BENCHMARKS.md](BENCHMARKS.md).
+## Secondary accounts
+
+Other logins you own (Claude, Codex, Grok, Antigravity, OpenCode) and pay-per-token API keys can take frugal's bounded work, so your main account's limits last longer. Add them with `/frugal:accounts`, for example `add codex <id>` or `add claude <id>`.
+
+Heavy work goes to Codex, Grok, Claude or Antigravity accounts; OpenCode models and API keys take only lighter work. Accounts that may train on your data stay blocked until you allow them. [docs/ACCOUNTS.md](docs/ACCOUNTS.md) lists every command, how accounts are picked and the training settings. Needs `python` on the PATH; [Frugal Deck](https://github.com/frugal-hq/deck) shows each chat's delegated tasks.
 
 ## Versions
 
-- **1.0.0**: The first message in a project gets the code rules and a codebase map (top-level names per folder, up to 2,000 characters), so reuse costs no search; a change scoped to a named function or file gets the short `code-lite.md` instead of `code.md`. `code.md` now says to list every place a change must reach, keep existing signatures and seeded tests, and check the README first. `code.md` and `SKILL.md` are shorter, with a rule for vague requests ("build me X": the smallest version that does the core job), and a new `plan` module covers new end-user apps whose features are unstated. The session hook moved from `sh` to Python. Haiku and Sonnet no longer delegate or start subagents: Claude subagents on the same account cost 14 to 29% more. On Opus with secondary accounts, a change across two or more files goes to a delegate as one `heavy` edit job before the main thread reads them: the delegate reads the code and designs the change, and the main thread reviews its diff. Heavy jobs on a Claude account run on Sonnet at high effort. Delegates follow frugal's rules (Codex, Grok and OpenCode get a short set) and stop searching once they can act. A lone test or build run stays in the main thread, and the `frugal-scout` and `frugal-worker` agents are gone. Delegation budgets no longer reset when a background task finishes, so sessions with many background runs get their delegate notes and stops. A check piped into `tail` or `head` keeps its exit code, a short failing check comes back raw, briefs use the project's own test command, a Codex account whose config does not load is benched with that error, account files are written with fsync, and `FRUGAL_ONLY=<ids>` limits delegation to those accounts. On ten larger tasks, frugal passed every Haiku and Opus run against 53 of 60 for ponytail 5.3.3, and on Opus with secondary accounts it cost the main account 46.8% less.
+### 1.0.0
 
-- **0.32.0**: API key accounts. `add api <id> <provider> <model>` takes a pay-per-token key on stdin for any provider in the models.dev catalog (`providers` lists them with prices) and runs it through OpenCode. An optional `--limit <usd> <day|week|month|quarter|year>` (or `limit <id> ...` later) stops delegating to it once its spend in the period reaches the limit; API keys take light and standard work after free accounts. The Gemini CLI kind is gone: existing Gemini accounts become API key accounts on provider `google`, and `--paid` marks a Google key with billing on. Model training is allowed per account: `training off|all|some <id>...` replaces `opencode-training`, which stays as an alias.
-- **0.31.2**: Delegates are picked by rank. The recommended rank sorts accounts by their success over the last 30 days of `jobs.jsonl`, then by kind (Codex, Grok, Claude, Antigravity, Gemini, OpenCode); a custom rank, set in Frugal Deck as `order_mode` and `order` in `accounts.json`, puts the user's order first. Work still spreads across idle accounts, but each account's use today counts more the lower it ranks, so higher-ranked accounts take more of it. With the recommended rank, Grok still takes light and standard work last, since it is paid. `ranking` prints the order with each account's tries and success rate.
-- **0.31.1**: New account kind for Google's Antigravity CLI (`add antigravity <id> [--paid]`): each account signs in with Google in its own home, `~/.frugal/antigravity-<id>`, keeps its login in a file there, and runs the newest Gemini Flash for light and standard work and the newest Gemini at high (max: xhigh) effort for heavy work. It ranks after Claude and before Gemini for heavy work, takes no MCP servers or heads-up notes, and is blocked like an unpaid Gemini key until `opencode-training on` or `--paid`, since it collects interactions for training by default. Google stopped serving Gemini CLI to personal Google accounts on 2026-06-18, so `add gemini --google` is gone and points to `add antigravity`; a Gemini account still signed in that way leaves the pool as logged out.
-- **0.31.0**: `/frugal:performance` picks a mode, saved in `~/.frugal/performance.json`: light, balanced (the default) or performance. The chat's process tree gets the mode's CPU cap and priority, and past its parallel count or RAM budget the next shell command waits its turn, at most 10 minutes; performance never waits and always leaves 1 core and 2 GB free. `perf reap` lists processes left by closed chats and ends them only with `--kill`. Without Frugal Deck, the skill suggests OpenCode for free delegation. A chat that ignores the note and delegates nothing is stopped once per prompt, at 16 reads and searches or 17 shell commands; repeating the call goes through. Delegates keep scratch files in the temp folder, where one left prompt files in the repo. Grok jobs log the model they ran on.
-- **0.30.4**: Each failed delegate job in `jobs.jsonl` names its cause: `account` (logged out, at its limit, server errors), `env` (the check cannot run on this machine), `brief` (a timeout, a silent check, the same check failure twice), `code` (the check fails with an error) or `frugal`; Frugal Deck groups failed tasks by it. A benched account records why (`bench_reason`: limit or errors). A `run` check that runs past its time limit is reported as stopped unfinished, with a hint to run it here in the background or split it, where it said the command could not run here and showed as not delegated. A delegate command longer than cmd.exe's 8,191 characters (a Claude delegate with Pylon's 254 tool rules) runs its CLI directly instead of through npm's `.cmd` shim, where it failed with "The command line is too long."
-- **0.30.3**: Heavy and max work goes to an idle account first, in the order Codex, Grok, Claude: a busy Codex now hands work to Grok, and Claude, which took most heavy jobs and hit its 5-hour limit, goes last. A Claude account that hits that limit sits out until the reset time its message gives, where it was retried on every task. Gemini accounts can sign in with a Google account (`add gemini <id> --google`) instead of an API key. The `delegate` description says to split a brief that would run past its time limit.
-- **0.30.2**: A chat that runs many shell commands here without delegating gets one line about it, past 8 in a prompt, as reads and searches already did. A chat in C:\Windows\System32 is told to pass `cwd` on every `delegate` call, where it read the refusal as delegation being off. A `files.lock` that another process took over no longer fails the `delegate` call. When two accounts' work fails the check the same way, the reply says to fix the check or the brief, where the chat used to redo the work against the same check.
-- **0.30.1**: `delegate` is always loaded, never deferred behind tool search: with many MCP servers Claude Code hid it, and chats stopped delegating. When no account can even try a task, the reply says why: the MCP server's allowed account kinds and each fitting account's state (at its limit until a time, logged out, off, blocked).
-- **0.30.0**: Delegates reach this session's MCP servers on every account kind but Gemini: Codex and OpenCode get the named servers in their own config, Grok in an agent file, each with only the read-only tools; local (stdio) servers are now started once to list their tools, so they no longer hand over tools that write. `mcp_kinds` in `accounts.json`, set in Frugal Deck, limits a server to the listed account kinds; a server without a list goes to any kind. A server marked "Delegates only" in Frugal Deck stays out of its chats, so its tools cost no context there, while delegates still get it; the hook names those servers once per session. The code rules are shorter (3,047 characters; Sonnet +3.8%, Haiku -7.4%, 16 of 16 safe), and a hook stops a re-read of code.md once its copy is in context. A locked `files.lock` on Windows no longer fails a delegate, quoted `\|` in a grep no longer counts as a pipe, Frugal Deck shows account labels, and `usage.sh` looks in this folder's transcripts first. New Gemini secondary accounts take the API key on stdin; an unpaid key is blocked like OpenCode's training models until `opencode-training on`. `add` installs a missing CLI with npm, a second Codex or Grok account gets its own home, and `status` and `login-command` let Frugal Deck add every account kind. Codex delegates use the newest model of each tier, and an expired MCP login is refreshed before a delegate gets it. A Gemini delegate uses its account's key even when the project's `.env` holds another, `add` no longer overwrites accounts changed during a long install, an MCP login another session refreshed is used instead of dropped, local MCP servers start in the task's folder, and the check rule keeps `set -o pipefail`. When a check fails, the next account keeps the previous one's changes instead of redoing them, and the reason names a silent failure (`test`, `grep -q`, `git diff --quiet`). Light and standard work goes to Grok last, since it used the most tokens per task, and an OpenCode model that fails with the same error three times in a day sits out six hours. `bench.py` conditions `N` and `S` measure delegation: the main account's cost against the delegates'.
-- **0.29.0**: A delegated `run` check gets 10, 20 or 30 minutes by level instead of a fixed 5. After a failed try another provider goes first, and a timeout moves the next try up to heavy. Jobs of a session that ends are logged as cancelled instead of staying running. Checks run with a UTF-8 locale (`grep -P` failed without one), and a stopped Docker Desktop is reported as a machine problem, not a failed test. A check that fails the same way after two accounts stops there, and a failed edit names the files it left in the tree. The hook pastes the core and session rules only when they are not already in context (the 10th message, or after a compaction), sends one line on later rounds, loads the code rules again after a compaction, and no longer takes words like `add` or `test` as code. The context notice repeats every 50k tokens past 150k. Code rules ask for quiet test and build output; session rules warn that switching model or MCP servers mid-chat breaks the prompt cache.
-- **0.28.6**: Each failed try of a delegated job is logged in `jobs.jsonl` under `failures`, with its account, model, exit code, seconds and reason, including a check that failed. The reply still names only the last one; Frugal Deck shows them all.
-- **0.28.5**: An `edit` delegate no longer hangs before its agent starts. On Windows, a command the server started inherited its stdin, the pipe Claude Code sends requests on, and stayed blocked until the next request arrived.
-- **0.28.4**: A delegated job logs its process id in `jobs.jsonl` while it runs, and the end of its stderr when it times out or is cancelled, so a hung agent can be found and diagnosed.
+Larger changes on Opus go to another account, and every model starts with a map of the project.
+
+- The first message in a project gets the code rules and a map of the codebase, so reusing code costs no search.
+- On Opus with secondary accounts, a change across two or more files goes to a delegate, which reads the code and writes the change; the main thread reviews the diff.
+- Haiku and Sonnet work alone: subagents on the same account cost them 14 to 29% more.
+- Shorter rules, with a new `plan` module for new apps whose features are unstated.
+- On ten larger tasks frugal passed every Haiku and Opus run, and with secondary accounts Opus cost the main account 54% less than plain Claude Code.
 
 <details>
 <summary>Older versions</summary>
 
-- **0.28.3**: The handoff notice past each 150k tokens of context is sent again on the next message when Claude Code dropped it, instead of waiting for the next 150k.
-- **0.28.2**: A `run` delegate whose check fails is logged as failed, even when the agent explaining the failure says it is done, and that agent is told not to change any file. The tool description says a `run` executes only `check`, never the task. A Bash command started in the background is no longer sent to `delegate`, which would block on it and end it at its timeout.
-- **0.28.1**: `delegate` logs the account and model as soon as one takes a task, and again when another takes over after a failed try, so Frugal Deck shows who runs each task while it runs. The selftest passes inside a Frugal Deck chat.
-- **0.28.0**: New `commits` skill: when you ask to commit or commit and push, it follows the repo's convention first, otherwise asks once to opt into frugal's commit style (Conventional Commits, one short line, no trailers), one change per commit, version bump before docs before the rest, and a plan shown before each commit and push. In Frugal Deck the opt-in can be saved per workspace, group or folder. In a Frugal Deck chat, `delegate` hands a task the MCP servers that chat has (the account's own its allow and deny lists pass, plus the Deck's, read from `FRUGAL_DECK_MCP`), never passes that variable on to any agent, accepts a server named as its tools spell it (`claude_ai_Pylon`), and refuses servers the Deck turned off for delegates. A subagent brief is sent back twice before it runs, since nearly every first retry was work a delegate could do. An edit brief over 2,500 characters with no level runs on heavy, and an edit that times out returns the files it changed instead of starting over on another account. Claude delegates run this session's frugal through `--plugin-dir`, so a secondary account never runs an older install.
-- **0.27.11**: Each delegate job in `~/.frugal/jobs.jsonl` logs its level and the tokens the agent reports, with cache reads, for Frugal Deck's tasks panel. Grok and OpenCode now answer in JSON so their tokens and cost can be read, and Codex's token count comes from its log. Before, only Claude jobs logged a cost and none logged tokens or level.
-- **0.27.10**: A session started from a handoff reads the `Read first:` files in its first batch of tool calls, before replying or asking anything. Before, a new session could reply without having read them.
-- **0.27.9**: `delegate` sends MCP progress while it runs, and a cancelled call kills its agents instead of retrying on other accounts. Each call runs in its own thread, so pings, cancels and parallel calls no longer wait for the one in progress.
-- **0.27.8**: Heavy and max delegate work goes to Claude secondaries first, then Codex, then Grok; free OpenCode models now take only light and standard work. Before, the least used account took it, so a heavy edit could land on a small free model.
-- **0.27.7**: `delegate` takes the brief as `task`, `brief` or `prompt`, and a `run` needs only its `check`: each rejected call re-read the whole context. The heavy-command note no longer asks for "a brief". Edits to the session's own memory, plans, settings and scratchpad no longer count toward the edit budget.
-- **0.27.6**: The fourth edit in a prompt that has not delegated goes to `delegate` once, as kind `edit`, with a brief, a check and a diff review here; calling again goes through. Across 31,524 past prompts, 1,340 made more than three edits and only 51 of them delegated.
-- **0.27.5**: The heavy-command hook no longer sends reads to delegate: quoted text (a commit message, a `node -e` script), Gradle file and folder names (`gradle.properties`, `build.gradle.kts`, `./gradle`) and lookups (`which tsc`) no longer count as runs. Replayed on 4,874 real commands it cut 29 false positives and lost no real run. A piped check notes that its exit code is the last stage's.
-- **0.27.4**: MCP tools are listed with a `frugal` user agent, so a server behind Cloudflare's browser check (error 1010) no longer refuses the listing and blocks every delegate that names it.
-- **0.27.3**: `delegate` without `cwd` runs in the folder its check starts with `cd` into, and refuses to run under `C:\Windows`, where an elevated session starts and no secondary account can write. A server whose tools cannot be listed is asked twice, then its last listed tools are used, so a delegate stays read-only while the server connects.
-- **0.27.2**: each delegated brief adds a line to `~/.frugal/jobs.jsonl` when it starts and when it ends, with the session, account, model, cost (Claude accounts) and outcome: done, failed or not delegated. Frugal Deck shows them in the chat's details panel.
-- **0.27.1**: with secondary accounts, each subagent brief goes to `delegate` once, so every subagent of a parallel batch gets the same note; before, only the first of the session did and the rest ran on the main account. A second call with the same brief goes through.
-- **0.27.0**: without secondary accounts, every bounded task of three or more tool calls goes to a subagent on the cheapest model that fits (`haiku` with lower effort for search and reading, `sonnet` for edits; `frugal-worker` defaults to `sonnet`). With them, a sixth read or search in one prompt still runs, with a note to hand the rest to `delegate`, instead of being blocked and repeated. Delegates get this session's MCP login as a header and only the tools a server marks read-only: no account logs in twice, and a delegate can read a ticket but never answer one.
-- **0.26.1**: the handoff block has a `Read first:` line with up to 3 paths, and a `Project:` line that keeps everything important about the project, folder, client or site the chat is about, even past the word limit. Project instructions (CLAUDE.md, AGENTS.md, conventions the user set) win over frugal's defaults and travel into handoffs, delegated briefs (a new `Rules:` line) and subagent prompts.
-- **0.26.0**: Grok and OpenCode secondary accounts; `claude_only_mcp` keeps chosen MCP servers with Claude; heads-up notes never go to Grok or OpenCode; OpenCode models that may train are blocked unless `opencode-training` is on; add and login verify the signed-in email before an account joins the pool; OpenCode runs in the requested folder.
-- **0.25.3**: delegate's `check` runs in bash (Git Bash on Windows), not cmd.exe; with kind `run` it runs once, before any agent, and the reply is its real exit code and output, with an agent explaining only a failure; a check that cannot run (missing tool, Docker permission, timeout) answers "Do it here"; edit agents get the check in their brief. The hook no longer sends `ssh` commands or mentions of `bench.py` to delegate, and says how to get out of it.
-- **0.25.2**: delegated commands no longer inherit the MCP server's stdin; parallel sessions lock frugal's files before writing them; session state older than a week is removed.
-- **0.25.1**: heads-up checks use the light level and stop after 8 per session, so they do not spend the account delegate needs.
-- **0.25.0**: heads-up notes in Claude Desktop from a side agent on a secondary account, with `/frugal:heads-up` to turn them off.
-- **0.24.1**: a delegated run or check that times out kills its whole process tree, so it no longer hangs on Windows.
-- **0.24.0**: the handoff comes from context size (every 150k tokens) instead of message count; a pasted handoff loads frugal; the session hook reads the whole prompt and survives a plugin reinstall.
-- **0.23.0**: delegated Claude runs load frugal, and Codex runs get its core rules.
-- **0.22.2**: explorations hand off after three reads, so the main session can read what an edit needs.
-- **0.22.1**: a logged-out secondary account leaves the pool, and every prompt names the command to sign it in again.
-- **0.22.0**: with secondary accounts, every bounded task goes to them; delegated work defaults to the standard level; explorations hand off after two reads; delegated Claude edits can run commands; `delegate` takes a working directory.
-- **0.21.0 to 0.21.1**: secondary Claude and Codex accounts take delegated work through the plugin's own MCP server, hooks, and `/frugal:accounts`; the frugal-mod commands left the plugin.
-- **0.20.0**: commands for the experimental frugal-mod (removed in 0.21.1).
-- **0.18.5**: `frugal-worker` runs on the session model unless a cheaper one is passed; on Haiku it had escalated to Sonnet in 2 of 117 runs.
-- **0.18.4**: unrequested features, commands, options, and limits stay out of new code (an extra worth having goes in a `frugal:` comment); trust-boundary validation rejects bad input, with size or rate limits only when asked; code goes in the working directory, never the scratchpad. On 25 tasks (n=3) it wrote 8% fewer lines on Sonnet and cost 2.8% less on Sonnet and 4.4% less on Haiku than 0.18.3, with every safety check passed.
-- **0.18.3**: code goes into files through the edit tools, not only into the reply, and a file is reported written only after the call that wrote it. On Haiku, `reuse-slug` wrote the file in 6 of 6 runs against 2 of 3 for 0.18.2. On Sonnet (39 tasks) it cost 3.4% less than ponytail with every check passed.
-- **0.18.2**: a bug-fix guard goes in the shared helper, not the function the report names, and a sibling with the same bug is fixed, never only mentioned. On Haiku, `trace-transfer` passed 14 of 18 runs against 9 of 18 for 0.17.0.
-- **0.18.1**: the ceiling rule covers new code only, not bug fixes; the error rule covers CLI scripts only (`let file and argument errors raise`), after 0.18.0 left a `null` body unguarded in one Haiku run of `todo-null`.
-- **0.18.0**: a known ceiling (naive heuristic, missing option, flag, format, or syntax) ships as the simple version with a `frugal:` comment naming the upgrade; CLI input stays on `sys.argv` until a flag is requested; no try/except that only rewords a traceback. On ponytail's harness (15 open-ended tasks, n=3) it wrote 17% fewer lines on Sonnet and Opus and 7% fewer on Haiku, with safety unchanged.
-- **0.17.0**: requested code goes in a file in the working directory; a check is never run by a subagent; a new script with no language named is Python with the stdlib. On ponytail's harness (Haiku 4.5, 39 tasks) it passed every correctness check and cost 13% less than ponytail.
-- **0.16.0**: plain questions go straight to an answer, which cut Opus's output on caveman's eval by a third; `t0_ok` measures the fixed cost.
-- **0.15.0**: suggests the model and effort that fit each task (a subagent for bounded work, a prompt for a new chat otherwise); Fable in the delegation table; `review` and `compress` modules; usage totals in the CLI; code rules for the worker subagent and for every code task on Haiku and Sonnet; native UI elements named; root-cause rule in the core; the session hook ignores background-task notifications.
-- **0.14.0**: a hook loads the session rules at the 10th message; frugal builds the default instead of stopping to ask. Benchmarked 6% cheaper than plain Claude Code on Opus 5.5 with 17% less output and the same pass rate.
-- **0.13.0**: code rules in `code.md`, read with `core.md` only for code tasks.
-- **0.12.0**: one direct read instruction first in the core (Haiku follows it); always-on code essentials; delegated parts verified by risk and escalated only on failure.
-- **0.11.0, 0.11.1**: small always-on core; `core.md` and modules only for tasks over 3 tool calls or from the 10th message.
-- **0.10.0**: delegation only for large inputs, never redone after delegating.
-- **0.9.0**: always-on AI-tell rule; humanizer patterns 26 to 30 and a scoring step.
-- **0.8.0, 0.8.1**: `tight` removed; modules read by path instead of listed as skills.
-- **0.7.0 to 0.7.2**: first plugin build: per-task modules, delegation to haiku and sonnet subagents, session handoff, experimental `tight` profile.
-- **0.3.0 to 0.6.0**: modular skills, standalone (no caveman or ponytail needed), opt-in humanizer.
-- **0.2.0**: light and heavy work triaged per message; coding and analysis profiles dropped.
-- **0.1.0, 0.1.1**: single skill on top of caveman and ponytail at `ultra`, with task profiles; the most expensive setup in the benchmarks.
+**0.32.0**: You can now delegate work to pay-per-token API keys, with optional spending limits.
+- `add api <id> <provider> <model>` adds a key for any provider in the models.dev catalog, run through OpenCode.
+- An optional `--limit <usd> <day|week|month|quarter|year>` stops delegation to a key once its spend reaches it.
+- Existing Gemini accounts become API key accounts on provider `google`, since the Gemini CLI kind is gone.
+- Model training is now allowed per account with `training off|all|some <id>...`.
+
+**0.31.2**: Accounts are now chosen by rank, and you can set your own order.
+- The recommended rank sorts accounts by success over the last 30 days, then by account kind.
+- A custom rank set in Frugal Deck puts your order first.
+- Work still spreads across idle accounts, with higher-ranked ones taking more of it.
+- `ranking` prints the order with each account's tries and success rate.
+
+**0.31.1**: Google's Antigravity CLI is now a supported account kind.
+- `add antigravity <id> [--paid]` signs each account in with Google, in its own home folder.
+- These accounts stay blocked until `opencode-training on` or `--paid`, since Antigravity collects interactions for training by default.
+- `add gemini --google` is gone and now points you to `add antigravity`.
+
+**0.31.0**: A new performance command limits how heavily a chat uses your computer.
+- `/frugal:performance` offers light, balanced (the default) and performance modes.
+- Light and balanced limits can make the next shell command wait its turn, at most 10 minutes.
+- `perf reap` lists processes left by closed chats and ends them only with `--kill`.
+- A chat that ignores the delegation note gets stopped once per prompt; repeating the call goes through.
+
+**0.30.4**: Failed or slow delegate jobs now explain more clearly what went wrong.
+- Each failed job in `jobs.jsonl` names its cause: `account`, `env`, `brief`, `code` or `frugal`.
+- A `run` check past its time limit is reported as stopped unfinished, with a hint on what to do.
+- Delegate commands longer than cmd.exe's 8,191 characters no longer fail with "The command line is too long."
+
+**0.30.3**: Heavy delegated work now reaches idle accounts first.
+- Heavy and max work tries Codex, then Grok, then Claude among idle accounts.
+- A Claude account at its 5-hour limit now sits out until the reset time its message gives.
+- Gemini accounts can sign in with Google using `add gemini <id> --google` instead of an API key.
+
+**0.30.2**: Chats now get clearer advice when delegation is skipped or keeps failing.
+- Running more than 8 shell commands in a prompt without delegating now shows a one-line note.
+- Chats in C:\Windows\System32 are told to pass `cwd` on every `delegate` call.
+- When two accounts fail a check the same way, the reply says to fix the check or the brief.
+
+**0.30.1**: Delegation stays available even when you have many MCP servers.
+- `delegate` is always loaded, so tool search no longer hides it.
+- When no account can try a task, the reply explains why, including each fitting account's state.
+
+**0.30.0**: Delegates can now use your session's MCP servers with read-only tools.
+- Every account kind except Gemini reaches these servers, and `mcp_kinds` can limit a server to certain kinds.
+- Servers marked "Delegates only" in Frugal Deck stay out of chats, saving context there.
+- `add` installs a missing CLI with npm, and new Gemini accounts take the API key on stdin.
+- When a check fails, the next account keeps the previous changes instead of redoing them.
+
+**0.29.0**: Delegated tasks get more time and recover more sensibly from failures.
+- A delegated `run` check now gets 10, 20 or 30 minutes by level instead of 5.
+- After a failure another provider goes first, and a timeout moves the next try up to heavy.
+- Stopped Docker Desktop is reported as a machine problem, so you don't mistake it for a failed test.
+- The context notice repeats every 50k tokens past 150k.
+
+**0.28.6**: Every failed try of a delegated job is now recorded.
+- `jobs.jsonl` lists each failure under `failures` with its account, model, exit code, seconds and reason.
+- Frugal Deck shows all of them, while the reply still names only the last one.
+
+**0.28.5**: Edit delegates on Windows no longer hang before they start.
+- An `edit` delegate stayed blocked until the next request from Claude Code arrived, and this is fixed.
+
+**0.28.4**: Hung delegate jobs are now easier to find and diagnose.
+- Running jobs log their process id in `jobs.jsonl`.
+- When a job times out or is cancelled, the end of its stderr is logged.
+
+**0.28.3**: A lost handoff notice is now sent again.
+- If Claude Code drops the notice sent every 150k tokens of context, it returns on your next message.
+
+**0.28.2**: Failed checks and background commands are now handled correctly.
+- A `run` delegate with a failing check is logged as failed, even if its agent says it is done.
+- The tool description now says a `run` executes only `check`, never the task.
+- Background Bash commands are no longer sent to `delegate`, which would end them at its timeout.
+
+**0.28.1**: Frugal Deck now shows who is running each task while it runs.
+- `delegate` logs the account and model as soon as one takes a task.
+- If another account takes over after a failed try, that is logged too.
+
+**0.28.0**: A new commit skill arrives, and delegates get better access to Frugal Deck tools.
+- The `commits` skill follows your repo's convention first, otherwise it asks to opt into frugal's style.
+- It shows a plan before each commit and push.
+- In a Frugal Deck chat, `delegate` hands tasks the MCP servers that chat has, within account allow and deny lists.
+- Long edit briefs over 2,500 characters with no level now run on heavy.
+
+**0.27.11**: Delegate jobs now record token use for Frugal Deck's tasks panel.
+- Each job in `~/.frugal/jobs.jsonl` logs its level and reported tokens, including cache reads.
+- Grok and OpenCode now answer in JSON, so their tokens and cost can be read.
+
+**0.27.10**: Handoff sessions now read their listed files before doing anything else.
+- Files on the `Read first:` line are read in the first batch of tool calls, before any reply.
+
+**0.27.9**: Cancelling a delegated task now actually stops it, and calls run in parallel.
+- A cancelled call kills its agents instead of retrying on other accounts.
+- Pings, cancels and parallel calls no longer wait for the call already running.
+- Progress updates are sent while `delegate` runs.
+
+**0.27.8**: Heavy delegated work now goes to Claude secondary accounts first.
+- Heavy and max work goes to Claude secondaries first, then Codex, then Grok.
+- Free OpenCode models now take only light and standard work.
+
+**0.27.7**: Delegation is more forgiving about how requests are written.
+- `delegate` accepts the brief as `task`, `brief` or `prompt`, and a `run` needs only its `check`.
+- The heavy-command note no longer asks for "a brief".
+- Edits to session memory, plans, settings and scratchpad no longer count toward the edit budget.
+
+**0.27.6**: frugal now nudges chats to delegate after several edits.
+- The fourth edit in a prompt without delegation is sent to `delegate` once, as kind `edit`.
+- Calling it again lets the edit through.
+
+**0.27.5**: Fewer harmless commands are mistaken for heavy runs.
+- Quoted text, Gradle file and folder names, and lookups like `which tsc` no longer count as runs.
+- On 4,874 real commands, it cut 29 false positives and lost no real run.
+- A piped check now notes that its exit code is the last stage's.
+
+**0.27.4**: MCP servers behind Cloudflare's browser check no longer block delegates.
+- MCP tools are now listed with a `frugal` user agent, which avoids error 1010 refusals.
+
+**0.27.3**: Delegation now picks safer working folders and copes better with slow MCP servers.
+- Without `cwd`, `delegate` runs in the folder its check starts with `cd` into.
+- It refuses to run under `C:\Windows`, where no secondary account can write.
+- A server that cannot list tools is asked twice, then its last listed tools are used.
+
+**0.27.2**: You can now follow each delegated task in Frugal Deck.
+- Every delegated brief adds lines to `~/.frugal/jobs.jsonl` when it starts and ends.
+- Each record covers session, account, model, outcome, and cost for Claude accounts.
+- Frugal Deck shows them in the chat's details panel.
+
+**0.27.1**: All subagents in a parallel batch now get the same delegation advice.
+- With secondary accounts, each subagent brief goes to `delegate` once.
+- A second call with the same brief goes through.
+
+**0.27.0**: Delegation now covers more tasks, with or without secondary accounts.
+- Without secondary accounts, bounded tasks of three or more tool calls go to the cheapest fitting subagent.
+- With them, a sixth read or search in a prompt runs, with a note to delegate the rest.
+- Delegates get this session's MCP login and only read-only tools, so no account logs in twice.
+
+**0.26.1**: Handoffs now carry more of your project's context and rules.
+- The handoff block has a `Read first:` line with up to 3 paths.
+- A `Project:` line keeps important details about the project, even past the word limit.
+- Your project instructions, such as CLAUDE.md, win over frugal's defaults and carry into delegated briefs.
+
+**0.26.0**: Grok and OpenCode accounts can now take delegated work.
+- OpenCode models that may train are blocked unless `opencode-training` is on.
+- Adding or logging in an account verifies its email before it joins the pool.
+- With `claude_only_mcp`, chosen MCP servers stay with Claude.
+
+**0.25.3**: Delegate checks now run in bash and report real results.
+- The `check` runs in bash (Git Bash on Windows) instead of cmd.exe.
+- With kind `run`, it runs once before any agent, and you get its real exit code and output.
+- A check that cannot run answers "Do it here".
+
+**0.25.2**: Parallel sessions and delegated commands are now safer.
+- Delegated commands no longer inherit the MCP server's stdin.
+- Frugal's files are locked before parallel sessions write them.
+- Session state older than a week is removed.
+
+**0.25.1**: Heads-up checks now use less of your accounts' capacity.
+- They use the light level and stop after 8 per session.
+
+**0.25.0**: Claude Desktop now shows heads-up notes from a side agent.
+- The side agent runs on a secondary account.
+- Use `/frugal:heads-up` to turn the notes off.
+
+**0.24.1**: Timed-out delegate runs no longer hang on Windows.
+- A delegated run or check that times out now has its whole process tree killed.
+
+**0.24.0**: Handoffs now depend on context size.
+- A handoff comes every 150k tokens, replacing the message count.
+- Pasting a handoff loads frugal.
+- The session hook now reads the whole prompt and survives a plugin reinstall.
+
+**0.23.0**: Delegated runs now follow frugal's guidance.
+- Delegated Claude runs load frugal, and Codex runs get its core rules.
+
+**0.22.2**: The main session can now read what an edit needs.
+- Explorations are handed off after three reads.
+
+**0.22.1**: Logged-out secondary accounts are now easy to spot and fix.
+- A logged-out account leaves the pool.
+- Every prompt names the command to sign it in again.
+
+**0.22.0**: Secondary accounts now take on every bounded task.
+- Delegated work uses the standard level by default.
+- Explorations are handed off after two reads.
+- Delegated Claude edits can now run commands, and `delegate` takes a working directory.
+
+**0.21.0 to 0.21.1**: Secondary Claude and Codex accounts can now take delegated work.
+- The plugin handles this with its own MCP server, hooks and `/frugal:accounts`.
+- Commands for frugal-mod have left the plugin.
+
+**0.20.0**: Commands for the experimental frugal-mod were added.
+- These frugal-mod commands were later removed in 0.21.1.
+
+**0.18.5**: The worker subagent now uses your session's model by default.
+- `frugal-worker` runs on the session model unless a cheaper one is passed.
+
+**0.18.4**: frugal writes leaner code that sticks to what you asked for.
+- Unrequested features, commands, options and limits stay out of new code.
+- Bad input is rejected at trust boundaries, with size or rate limits only when asked.
+- On 25 tasks, it wrote 8% fewer lines on Sonnet than 0.18.3.
+- Cost fell 2.8% on Sonnet and 4.4% on Haiku, with every safety check passed.
+
+**0.18.3**: frugal now writes code into files, not only into its reply.
+- Code goes in through edit tools, and a file counts as written only after that call succeeds.
+- On Sonnet (39 tasks), it cost 3.4% less than ponytail with every check passed.
+
+**0.18.2**: Bug fixes now address shared code and related copies of the same bug.
+- A guard goes in the shared helper, even if the report names another function.
+- A sibling with the same bug gets fixed instead of only mentioned.
+- On Haiku, `trace-transfer` passed 14 of 18 runs against 9 of 18 for 0.17.0.
+
+**0.18.1**: Two code rules were narrowed in scope.
+- The ceiling rule now covers only new code, so bug fixes are excluded.
+- The error rule covers only CLI scripts, after one Haiku run left a `null` body unguarded.
+
+**0.18.0**: frugal now ships simpler versions and notes their limits in the code.
+- A known limit ships as the simple version, with a `frugal:` comment naming the upgrade.
+- CLI input stays on `sys.argv` until you ask for a flag.
+- On ponytail's harness, it wrote 17% fewer lines on Sonnet and Opus, with safety unchanged.
+
+**0.17.0**: Requested code and new scripts now follow clearer defaults.
+- Code you ask for goes in a file in the working directory.
+- New scripts with no language named are Python using the stdlib.
+- On ponytail's harness (Haiku 4.5, 39 tasks), it cost 13% less than ponytail and passed all correctness checks.
+
+**0.16.0**: Plain questions now get a direct answer.
+- This cut Opus's output on caveman's eval by a third.
+
+**0.15.0**: frugal now suggests which model and effort fit each task.
+- It suggests a subagent for bounded work, or a prompt for a new chat otherwise.
+- New `review` and `compress` modules were added.
+- Usage totals are now shown in the CLI.
+- The session hook ignores background-task notifications.
+
+**0.14.0**: frugal now loads its session rules later and stops asking so often.
+- A hook loads the session rules at the 10th message.
+- Instead of stopping to ask, frugal builds the default.
+- Benchmarks showed it 6% cheaper than plain Claude Code on Opus 5.5, with the same pass rate.
+
+**0.13.0**: Code rules now load only for code tasks.
+- The rules live in `code.md`, read with `core.md`.
+
+**0.12.0**: The core rules now open with a direct read instruction.
+- Haiku follows this instruction.
+- Code essentials are always on.
+- Delegated parts are checked based on risk and escalated only on failure.
+
+**0.11.0, 0.11.1**: Frugal's always-on core became small.
+- `core.md` and modules load only for tasks over 3 tool calls or from the 10th message.
+
+**0.10.0**: Delegation is now more limited.
+- Only large inputs are delegated, and delegated work is never redone.
+
+**0.9.0**: Writing now avoids telltale AI patterns.
+- A rule against AI tells is always on.
+- The humanizer gained patterns 26 to 30 and a scoring step.
+
+**0.8.0, 0.8.1**: Setup was simplified.
+- The `tight` profile was removed.
+- Modules are read by path instead of being listed as skills.
+
+**0.7.0 to 0.7.2**: frugal became a plugin for the first time.
+- It brought per-task modules and delegation to haiku and sonnet subagents.
+- Session handoff arrived, plus an experimental `tight` profile.
+
+**0.3.0 to 0.6.0**: frugal started working on its own, with modular skills.
+- Neither caveman nor ponytail is needed anymore.
+- The humanizer is opt-in.
+
+**0.2.0**: Each message is now sorted into light or heavy work.
+- The coding and analysis profiles were dropped.
+
+**0.1.0, 0.1.1**: The first version was a single skill built on caveman and ponytail.
+- It ran them at `ultra` with task profiles.
+- In benchmarks, this was the most expensive setup.
 
 </details>
+
+Full notes for every version are in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 ## Licenses
 
