@@ -23,7 +23,7 @@ Costs are the `total_cost_usd` Claude Code reports.
 
 ### The README charts
 
-Both charts show two things per tool: the share of runs that passed every check (correctness and safety, scored automatically), and cost against plain Claude Code. Cost is the ratio of mean cost per run on each task, combined over tasks as a geometric mean, so a few expensive tasks do not outweigh the rest.
+Both charts put plain Claude Code at 100% and show each tool's cost, output tokens, lines of code and time against it. Each value is the ratio of the mean per run on each task, combined over tasks as a geometric mean, so a few expensive tasks do not outweigh the rest. The share of runs that passed every check (correctness and safety, scored automatically) is in the chart's footnote and in the tables below.
 
 **Claude Code, caveman, ponytail and frugal.** ponytail's harness, 39 tasks, 2 runs per task and tool. Haiku 4.5 (batch `20261127-180139`) and Sonnet 5.5 (`20261127-181053`) ran all four tools in one batch per model. Opus 5.5 (`20261127-235835`) ran plain Claude Code, ponytail and frugal on 8 of the 39 tasks. caveman left the comparison after these batches and never ran on Opus, so its Opus bar is an estimate: the mean of its Haiku (+6.4%) and Sonnet (+24.4%) ratios, +15%. frugal is the build installed on those days, before 1.0.0; on Opus it is an earlier 1.0.0 build.
 
@@ -44,6 +44,15 @@ Both charts show two things per tool: the share of runs that passed every check 
 
 On the other 31 tasks on Opus (`20261128-001832`, no Claude Code arm), frugal and ponytail passed 62 of 62 each and cost the same (-0.1%).
 
+The README chart shows the Opus row with four measures, each against plain Claude Code (geometric mean over the 8 tasks). caveman's Opus values are the mean of its Haiku and Sonnet ratios. Plain Claude Code per run (geometric mean over tasks): 0.227 USD, 3,916 output tokens, 75 lines, 37 s; the chart's values for the other tools are these times their percentage.
+
+| Opus 5.5 | caveman (estimate) | ponytail 5.3.3 | frugal |
+|---|---|---|---|
+| Cost | 115.4% | 61.5% | 58.4% |
+| Output tokens | 92.4% | 45.6% | 37.4% |
+| Lines of code | 90.0% | 41.4% | 40.9% |
+| Time | 93.1% | 54.3% | 45.9% |
+
 **Opus with and without secondary accounts.** `deleg10`: ten larger tasks from ponytail's harness that each touch several files. Two batches:
 
 | Batch | Tool | Runs per task | Passed | Main-account cost against Claude Code |
@@ -53,7 +62,17 @@ On the other 31 tasks on Opus (`20261128-001832`, no Claude Code arm), frugal an
 | `20261130-185930` | ponytail 5.3.3 | 3 | 26/30 | -16.6% |
 | `20261130-185930` | frugal 1.0.0 with accounts | 3 | 30/30 | -54.5% |
 
-The two batches share no tool, so the ponytail and with-accounts rows compare against the Claude Code runs of the other batch. Within `20261130-185930`, frugal with accounts cost the main account 45.5% less than ponytail. A third batch, `20261129-195557`, put ponytail at -16.1% against the same Claude Code runs, so the ponytail figure held from one day to the next. With accounts, Opus sent 27 heavy edit jobs to a Claude account on Sonnet, 0.168 USD per run. Main account plus delegate came to 0.355 USD per run against 0.487 for plain Claude Code, 27% less on the mean. Haiku and Sonnet do not delegate, so they are not in this chart; their `deleg10` results against ponytail are in the sections below.
+The two batches share no tool, so the ponytail and with-accounts rows compare against the Claude Code runs of the other batch. Within `20261130-185930`, frugal with accounts cost the main account 45.5% less than ponytail. A third batch, `20261129-195557`, put ponytail at -16.1% against the same Claude Code runs, so the ponytail figure held from one day to the next. With accounts, Opus sent 27 heavy edit jobs to a Claude account on Sonnet, 0.168 USD per run (from `~/.frugal/jobs.jsonl`, matched to each task). Main account plus delegate cost 16.1% less than plain Claude Code per task (geometric mean), about what frugal saves without accounts; on the plain mean it was 0.355 USD per run against 0.487.
+
+| Against Claude Code | ponytail 5.3.3 | frugal, no accounts | frugal + secondary account |
+|---|---|---|---|
+| Cost, main account | 83.4% | 82.1% | 45.5% |
+| Cost, both accounts | 83.4% | 82.1% | 83.9% |
+| Output tokens, main account | 75.9% | 73.2% | 26.6% |
+| Lines of code | 66.1% | 70.1% | 70.3% |
+| Time | 57.2% | 73.8% | 67.9% |
+
+Plain Claude Code per run (geometric mean over tasks): 0.398 USD, 7,057 output tokens, 54 lines, 79 s. Haiku and Sonnet do not delegate, so they are not in this chart; their `deleg10` results against ponytail are in the sections below.
 
 ### frugal 1.0.0, Opus 5.5 with secondary accounts: the delegate reads
 

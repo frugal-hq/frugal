@@ -66,19 +66,19 @@ frugal covers what caveman and ponytail do. If they are enabled, disable them: t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/tools-1.0.0-dark.svg">
-  <img src="docs/charts/tools-1.0.0-light.svg" alt="39 tasks. Runs that passed every check and cost against plain Claude Code. Haiku 4.5: Claude Code 99%, caveman 96% (+6%), ponytail 97% (-3%), frugal 100% (0%). Sonnet 5.5: Claude Code 100%, caveman 99% (+24%), ponytail 99% (-10%), frugal 100% (0%). Opus 5.5, 8 tasks: Claude Code 94%, caveman not run (estimate +15%), ponytail 100% (-38%), frugal 100% (-42%)" width="720">
+  <img src="docs/charts/tools-1.0.0-light.svg" alt="Opus 5.5, 8 tasks, plain Claude Code = 100%. Cost: caveman 115% (estimate), ponytail 62%, frugal 58%. Output tokens: caveman 92%, ponytail 46%, frugal 37%. Lines of code: caveman 90%, ponytail 41%, frugal 41%. Time: caveman 93%, ponytail 54%, frugal 46%" width="720">
 </picture>
 
-On 39 tasks from ponytail's own benchmark, frugal passed every check on all three models. On Opus it cost 42% less than plain Claude Code. On Haiku and Sonnet it cost about the same, and caveman cost more on both.
+On ponytail's own tasks, Opus with frugal cost 42% less than plain Claude Code and wrote 59% fewer lines, a little ahead of ponytail. caveman never ran on Opus; its bars are estimated from its Haiku and Sonnet runs, where it cost more than plain Claude Code. On Haiku and Sonnet (39 tasks) frugal passed every check and cost the same as plain Claude Code.
 
 ### Opus with and without secondary accounts
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/accounts-1.0.0-dark.svg">
-  <img src="docs/charts/accounts-1.0.0-light.svg" alt="Opus 5.5 on 10 larger tasks. Runs that passed every check and main-account cost against plain Claude Code: Claude Code 90%; ponytail 5.3.3 87% (-17%); frugal without accounts 100% (-18%); frugal 1.0.0 with secondary accounts 100% (-54%)" width="720">
+  <img src="docs/charts/accounts-1.0.0-light.svg" alt="Opus 5.5 on 10 larger tasks, plain Claude Code = 100%. Main-account cost: ponytail 83%, frugal without accounts 82%, frugal with a secondary account 46%. Both accounts: 84%. Output tokens: 76%, 73%, 27%. Lines of code: 66%, 70%, 70%. Time: 57%, 74%, 68%" width="720">
 </picture>
 
-On ten larger tasks that touch several files, frugal passed every run. On its own it saves about what ponytail saves. With a secondary account doing the reading and writing, the main account paid 54% less than plain Claude Code, and about 27% less counting both accounts.
+On ten larger tasks that touch several files, frugal passed every run. On its own it saves about what ponytail saves. With a secondary account doing the reading and writing, the main account paid 54% less than plain Claude Code. Both accounts together cost about the same as frugal alone, so the gain is in the main account's limits.
 
 Short one-off tasks cost 7 to 10% more with frugal: loading it adds tokens that a 3-call task cannot win back. [BENCHMARKS.md](BENCHMARKS.md#the-readme-charts) explains how each chart was measured, with every batch and per-task table.
 

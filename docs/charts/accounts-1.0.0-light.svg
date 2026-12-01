@@ -1,45 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" width="720" height="340" role="img" aria-labelledby="t d">
-<title id="t">Opus 5.5 on 10 larger tasks: with and without secondary accounts</title>
-<desc id="d">Opus 5.5 on 10 larger tasks. Runs that passed every check and main-account cost against Claude Code: Claude Code 90%; ponytail 5.3.3 87% (-17%); frugal without accounts 100% (-18%); frugal 1.0.0 with secondary accounts 100% (-54%).</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 656" width="720" height="656" role="img" aria-labelledby="t d">
+<title id="t">A second account takes 54% off the main account.</title>
+<desc id="d">Opus 5.5 on 10 larger tasks, plain Claude Code = 100%. Main-account cost: ponytail 83%, frugal without accounts 82%, frugal with a secondary account 46%. Both accounts: 84%. Output tokens: 76%, 73%, 27%. Lines of code: 66%, 70%, 70%. Time: 57%, 74%, 68%.</desc>
 <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="var(--cave)"/></pattern></defs>
 <style>
-svg { --ink: #1f2328; --muted: #59636e; --rule: #d1d9e0; --surface: #ffffff; --cc: #3b6fb6; --cave: #8250df; --pony: #8c959f; --fru: #a86a12;
-  --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
-text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
-.title { font-size: 17px; font-weight: 600; } .head { font-size: 14px; font-weight: 600; }
-.sub, .tick, .note { font-size: 12px; fill: var(--muted); } .mid { text-anchor: middle; } .end { text-anchor: end; }
-.grid { stroke: var(--rule); stroke-width: 1; } .ref { stroke: var(--muted); stroke-width: 1.5; }
-.cc { fill: var(--cc); } .cave { fill: var(--cave); } .pony { fill: var(--pony); } .fru { fill: var(--fru); } .half { fill-opacity: 0.5; }
-.est { fill: url(#hatch); stroke: var(--cave); stroke-width: 1; }
+svg { --ink: #1f2328; --muted: #59636e; --surface: #ffffff; --cc: #c9d1d9; --cave: #8250df; --pony: #8c959f; --fru: #a86a12; }
+text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
+.kick { font-size: 12px; letter-spacing: 0.12em; fill: var(--muted); } .head { font-size: 22px; font-weight: 700; } .hi { fill: var(--fru); }
+.metric { font-size: 14px; font-weight: 600; } .val { font-size: 12px; fill: var(--muted); } .best { font-size: 12px; font-weight: 700; fill: var(--ink); }
+.note { font-size: 12px; fill: var(--muted); }
+.cc { fill: var(--cc); } .cave { fill: url(#hatch); } .pony { fill: var(--pony); } .fru { fill: var(--fru); } .half { fill: var(--fru); fill-opacity: 0.45; }
 </style>
-<rect width="720" height="340" fill="var(--surface)"/>
-<text class="title" x="16" y="28">Opus 5.5 on 10 larger tasks: with and without secondary accounts</text>
-<text class="sub" x="16" y="48">ponytail's harness (deleg10), 2 or 3 runs per task, 2026-11-30. Cost is the main account's.</text>
-<text class="head" x="16" y="88">Runs that passed every check</text>
-<text class="head" x="400" y="88">Cost against Claude Code (lower is cheaper)</text>
-<line class="grid" x1="680.0" x2="680.0" y1="96" y2="224"/><text class="tick mid" x="680.0" y="240">+40%</text>
-<line class="grid" x1="628.0" x2="628.0" y1="96" y2="224"/><text class="tick mid" x="628.0" y="240">+20%</text>
-<line class="ref" x1="576.0" x2="576.0" y1="96" y2="224"/><text class="tick mid" x="576.0" y="240">0%</text>
-<line class="grid" x1="524.0" x2="524.0" y1="96" y2="224"/><text class="tick mid" x="524.0" y="240">-20%</text>
-<line class="grid" x1="472.0" x2="472.0" y1="96" y2="224"/><text class="tick mid" x="472.0" y="240">-40%</text>
-<line class="grid" x1="420.0" x2="420.0" y1="96" y2="224"/><text class="tick mid" x="420.0" y="240">-60%</text>
-<line class="grid" x1="340.0" x2="340.0" y1="96" y2="224"/><text class="tick mid" x="340.0" y="240">100%</text>
-<line class="grid" x1="255.0" x2="255.0" y1="96" y2="224"/><text class="tick mid" x="255.0" y="240">50%</text>
-<line class="grid" x1="170.0" x2="170.0" y1="96" y2="224"/><text class="tick mid" x="170.0" y="240">0%</text>
-<text class="end" x="160" y="117.0">Claude Code</text>
-<path class="cc" d="M170 104H319.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> Claude Code: 90% (18/20)</title></path><text x="329.0" y="117.0">90%</text>
-<text class="note" x="582.0" y="117.0">reference</text>
-<text class="end" x="160" y="147.0">ponytail 5.3.3</text>
-<path class="pony" d="M170 134H313.33333333333337a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> ponytail 5.3.3: 87% (26/30)</title></path><text x="323.33333333333337" y="147.0">87%</text>
-<path class="pony" d="M576.0 134H536.84a4 4 0 0 0 -4 4v10a4 4 0 0 0 4 4H576.0z"><title> ponytail 5.3.3: -17%</title></path><text class="end" x="526.84" y="147.0">-17%</text>
-<text class="end" x="160" y="177.0">frugal, no accounts</text>
-<path class="fru half" d="M170 164H336.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> frugal, no accounts: 100% (20/20)</title></path><text x="346.0" y="177.0">100%</text>
-<path class="fru half" d="M576.0 164H533.46a4 4 0 0 0 -4 4v10a4 4 0 0 0 4 4H576.0z"><title> frugal, no accounts: -18%</title></path><text class="end" x="523.46" y="177.0">-18%</text>
-<text class="end" x="160" y="207.0">frugal 1.0.0 + accounts</text>
-<path class="fru" d="M170 194H336.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> frugal 1.0.0 + accounts: 100% (30/30)</title></path><text x="346.0" y="207.0">100%</text>
-<path class="fru" d="M576.0 194H438.3a4 4 0 0 0 -4 4v10a4 4 0 0 0 4 4H576.0z"><title> frugal 1.0.0 + accounts: -54%</title></path><text class="end" x="428.3" y="207.0">-54%</text>
-<text class="note" x="16" y="272">Claude Code and frugal without accounts ran in one batch; ponytail and frugal with accounts in another.</text>
-<text class="note" x="16" y="290">With accounts, the delegate (Sonnet on another account) reads the code and writes the change.</text>
-<text class="note" x="16" y="308">Counting the delegate's cost, frugal with accounts is about 27% cheaper than Claude Code per run.</text>
-<text class="note" x="16" y="326">Haiku and Sonnet do not delegate, so on them accounts change nothing.</text>
+<rect width="720" height="656" rx="12" fill="var(--surface)"/>
+<text class="kick" x="16" y="34">BENCHMARK · OPUS 5.5 · 10 LARGER TASKS × 2-3 RUNS</text>
+<text class="head" x="16" y="72">A second account takes <tspan class="hi">54%</tspan> off the main account.</text>
+<text class="metric" x="16" y="144.0">Cost, main account</text>
+<rect class="cc" x="190" y="108" width="300.0" height="12" rx="3"><title>Cost, main account, Claude Code: 100% · $0.398</title></rect><text class="val" x="498.0" y="118">100% · $0.398</text>
+<rect class="pony" x="190" y="125" width="250.2" height="12" rx="3"><title>Cost, main account, ponytail 5.3.3: 83% · -17% · $0.332</title></rect><text class="val" x="448.2" y="135">83% · -17% · $0.332</text>
+<rect class="half" x="190" y="142" width="246.3" height="12" rx="3"><title>Cost, main account, frugal, no accounts: 82% · -18% · $0.327</title></rect><text class="val" x="444.3" y="152">82% · -18% · $0.327</text>
+<rect class="fru" x="190" y="159" width="136.5" height="12" rx="3"><title>Cost, main account, frugal + secondary account: 46% · -54% · $0.181</title></rect><text class="best" x="334.5" y="169">46% · -54% · $0.181</text>
+<text class="metric" x="16" y="234.0">Cost, both accounts</text>
+<rect class="cc" x="190" y="198" width="300.0" height="12" rx="3"><title>Cost, both accounts, Claude Code: 100% · $0.398</title></rect><text class="val" x="498.0" y="208">100% · $0.398</text>
+<rect class="pony" x="190" y="215" width="250.2" height="12" rx="3"><title>Cost, both accounts, ponytail 5.3.3: 83% · -17% · $0.332</title></rect><text class="val" x="448.2" y="225">83% · -17% · $0.332</text>
+<rect class="half" x="190" y="232" width="246.3" height="12" rx="3"><title>Cost, both accounts, frugal, no accounts: 82% · -18% · $0.327</title></rect><text class="val" x="444.3" y="242">82% · -18% · $0.327</text>
+<rect class="fru" x="190" y="249" width="251.7" height="12" rx="3"><title>Cost, both accounts, frugal + secondary account: 84% · -16% · $0.334</title></rect><text class="best" x="449.7" y="259">84% · -16% · $0.334</text>
+<text class="metric" x="16" y="324.0">Output tokens</text>
+<rect class="cc" x="190" y="288" width="300.0" height="12" rx="3"><title>Output tokens, Claude Code: 100% · 7,057 tokens</title></rect><text class="val" x="498.0" y="298">100% · 7,057 tokens</text>
+<rect class="pony" x="190" y="305" width="227.7" height="12" rx="3"><title>Output tokens, ponytail 5.3.3: 76% · -24% · 5,357 tokens</title></rect><text class="val" x="425.7" y="315">76% · -24% · 5,357 tokens</text>
+<rect class="half" x="190" y="322" width="219.6" height="12" rx="3"><title>Output tokens, frugal, no accounts: 73% · -27% · 5,166 tokens</title></rect><text class="val" x="417.6" y="332">73% · -27% · 5,166 tokens</text>
+<rect class="fru" x="190" y="339" width="79.8" height="12" rx="3"><title>Output tokens, frugal + secondary account: 27% · -73% · 1,877 tokens</title></rect><text class="best" x="277.8" y="349">27% · -73% · 1,877 tokens</text>
+<text class="metric" x="16" y="414.0">Lines of code</text>
+<rect class="cc" x="190" y="378" width="300.0" height="12" rx="3"><title>Lines of code, Claude Code: 100% · 54 lines</title></rect><text class="val" x="498.0" y="388">100% · 54 lines</text>
+<rect class="pony" x="190" y="395" width="198.3" height="12" rx="3"><title>Lines of code, ponytail 5.3.3: 66% · -34% · 36 lines</title></rect><text class="val" x="396.3" y="405">66% · -34% · 36 lines</text>
+<rect class="half" x="190" y="412" width="210.3" height="12" rx="3"><title>Lines of code, frugal, no accounts: 70% · -30% · 38 lines</title></rect><text class="val" x="408.3" y="422">70% · -30% · 38 lines</text>
+<rect class="fru" x="190" y="429" width="210.9" height="12" rx="3"><title>Lines of code, frugal + secondary account: 70% · -30% · 38 lines</title></rect><text class="best" x="408.9" y="439">70% · -30% · 38 lines</text>
+<text class="metric" x="16" y="504.0">Time</text>
+<rect class="cc" x="190" y="468" width="300.0" height="12" rx="3"><title>Time, Claude Code: 100% · 79 s</title></rect><text class="val" x="498.0" y="478">100% · 79 s</text>
+<rect class="pony" x="190" y="485" width="171.6" height="12" rx="3"><title>Time, ponytail 5.3.3: 57% · -43% · 45 s</title></rect><text class="val" x="369.6" y="495">57% · -43% · 45 s</text>
+<rect class="half" x="190" y="502" width="221.4" height="12" rx="3"><title>Time, frugal, no accounts: 74% · -26% · 58 s</title></rect><text class="val" x="419.4" y="512">74% · -26% · 58 s</text>
+<rect class="fru" x="190" y="519" width="203.7" height="12" rx="3"><title>Time, frugal + secondary account: 68% · -32% · 53 s</title></rect><text class="best" x="401.7" y="529">68% · -32% · 53 s</text>
+<rect class="cc" x="16" y="562" width="12" height="12" rx="3"/><text class="note" x="34" y="573">Claude Code</text>
+<rect class="pony" x="122.6" y="562" width="12" height="12" rx="3"/><text class="note" x="140.6" y="573">ponytail 5.3.3</text>
+<rect class="half" x="249.0" y="562" width="12" height="12" rx="3"/><text class="note" x="267.0" y="573">frugal, no accounts</text>
+<rect class="fru" x="408.4" y="562" width="12" height="12" rx="3"/><text class="note" x="426.4" y="573">frugal + secondary account</text>
+<text class="note" x="16" y="606">Per run, geometric mean over tasks; plain Claude Code = 100%. Passed every check: Claude Code 90%, ponytail 87%, frugal 100%.</text>
+<text class="note" x="16" y="624">The secondary account is a Claude account on Sonnet; it reads the code and writes the change.</text>
+<text class="note" x="16" y="642">Claude Code and frugal without accounts ran in one batch; ponytail and frugal with an account in another.</text>
 </svg>
