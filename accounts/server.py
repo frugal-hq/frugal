@@ -714,12 +714,16 @@ def training_message(a):
     return f"{train_reason(a)} (allow it with: training all, or training some {a['id']}, or in Frugal Deck Settings{paid})"
 
 
+AGY_BRIEF = "<brief>"
+AGY_ARG_MAX = 24000  # Windows caps a command line at 32767 chars
+
+
 def argv_for(a, kind, model, effort, mcp_off=(), mcp_file=None, mcp_allow=(), mcp_deny=(), mcp_args=()):
     if a["kind"] == "antigravity":
-        # A non-empty -p also works in nested sessions; the brief arrives on stdin, as for Claude and Codex.
+        # agy 1.5.21 ignores stdin: run_cli swaps AGY_BRIEF for the brief itself (or a file path when it is too long for a command line).
         # Headless agy soft-denies every shell call it cannot prompt for; permissions.allow/deny rules did not stop its file-write tool
         # (agy 1.5.18, 2026-11-26), so it always approves, and plan mode keeps search on reading, as Grok's search keeps the shell.
-        return ["agy", "-p", "Follow the brief on stdin.", "--output-format", "json", *(["--model", model] if model else []),
+        return ["agy", "-p", AGY_BRIEF, "--output-format", "json", *(["--model", model] if model else []),
                 *(["--mode", "plan"] if kind in ("search", "note") else []), "--dangerously-skip-permissions"]
     if a["kind"] == "claude" and kind == "note":
         return ["claude", "-p", "--output-format", "json", "--model", model, "--effort", effort, "--tools", "", "--strict-mcp-config"]  # no tools: it only reads the brief
@@ -843,10 +847,20 @@ def run_cli(argv, prompt, cwd, env, timeout=600):
     exe = which(argv[0])
     if not exe:
         return 127, "", f"{argv[0]} not found"
+    tmp = None
+    if argv[0] == "agy" and AGY_BRIEF in argv:  # agy takes the brief as the -p argument, not on stdin
+        i = argv.index(AGY_BRIEF)
+        if len(prompt) > AGY_ARG_MAX:
+            fd, tmp = tempfile.mkstemp(suffix=".md")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(prompt)
+            argv = [*argv[:i], f"Read the file {tmp} and follow the brief in it exactly.", *argv[i + 1:]]
+        else:
+            argv = [*argv[:i], prompt, *argv[i + 1:]]
+        prompt = None
     if os.name == "nt" and len(subprocess.list2cmdline([exe, *argv[1:]])) > 8000:
         exe, *pre = unshim(exe)
         argv = [argv[0], *pre, *argv[1:]]
-    tmp = None
     if argv[0] == "grok":  # grok takes no prompt on stdin, and a long one overflows the command line
         fd, tmp = tempfile.mkstemp(suffix=".md")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -2145,8 +2159,18 @@ def selftest():
             g["AGY_MODELS"] = []
             assert choose(ag, "search", "light") == (None, None)
             g["run_tree"] = quiet
-            assert argv_for(ag, "search", "m", None) == ["agy", "-p", "Follow the brief on stdin.", "--output-format", "json", "--model", "m", "--mode", "plan", "--dangerously-skip-permissions"]
-            assert argv_for(ag, "edit", None, None) == ["agy", "-p", "Follow the brief on stdin.", "--output-format", "json", "--dangerously-skip-permissions"]
+            assert argv_for(ag, "search", "m", None) == ["agy", "-p", AGY_BRIEF, "--output-format", "json", "--model", "m", "--mode", "plan", "--dangerously-skip-permissions"]
+            assert argv_for(ag, "edit", None, None) == ["agy", "-p", AGY_BRIEF, "--output-format", "json", "--dangerously-skip-permissions"]
+            seen, g = [], globals()
+            old = g["which"], g["run_tree"]
+            g["which"], g["run_tree"] = (lambda n: n), (lambda argv, t, **kw: seen.append((argv, kw["input"])) or (0, "", ""))
+            try:
+                run_cli(argv_for(ag, "edit", None, None), "do it", None, {})
+                assert seen[-1][0][:3] == ["agy", "-p", "do it"] and seen[-1][1] is None
+                run_cli(argv_for(ag, "edit", None, None), "x" * (AGY_ARG_MAX + 1), None, {})
+                assert seen[-1][0][2].startswith("Read the file ") and seen[-1][0][2].endswith(" and follow the brief in it exactly.") and seen[-1][1] is None
+            finally:
+                g["which"], g["run_tree"] = old
             agjob = {}
             assert cli_reply("antigravity", json.dumps({"conversation_id": "c", "status": "SUCCESS", "response": "done", "duration_seconds": 1.97, "num_turns": 1,
                              "usage": {"input_tokens": 11636, "output_tokens": 27, "thinking_tokens": 22, "cache_read_tokens": 0, "total_tokens": 11663}}), "", agjob) == ("done", "")
