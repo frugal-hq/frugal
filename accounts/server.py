@@ -97,7 +97,9 @@ HEADS_UP_ASK = (
 )
 # OpenCode Zen models that may train on, or warn against, what they receive (opencode.ai/docs/zen). Blocked unless training allows them.
 TRAINING_MODELS = ("big-pickle", "mimo", "flint", "iceman", "inkling", "nemotron")
-MAX_TRIES = 3
+MAX_TRIES = 3  # failed tries of Claude or Codex before brief gives up; a failed weak account or a quick provider error never uses one
+QUICK = 10  # seconds: an agent exiting non-zero sooner failed on its provider, not on the work
+STRONG_KINDS = ("claude", "codex")
 HOUR = 3600
 
 
@@ -1038,10 +1040,11 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         level = "heavy"  # a long edit brief is multi-file work: on the standard level it ran past 10 minutes and started over
     raw = kind == "note"  # a heads-up check wants the bare answer, or "" when no account answered
     failure, tried, relog, failed_kinds, check_fails = "", [], [], set(), set()
+    spent, escalate = 0, False  # spent: tries of a strong account that failed slowly; escalate: a weak account failed the work
     start = touched(cwd) if kind == "edit" else {}
     if check:
         text += f"\n\nDone when this bash command exits 0: {check}"
-    for n in range(1, MAX_TRIES + 1):
+    while spent < MAX_TRIES:
         with LOCK:
             data = load()
             # A heads-up note carries the session transcript, which never goes to Grok or OpenCode.
@@ -1057,7 +1060,12 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             if not pool:
                 break
             # After a failure another provider goes first: three free OpenCode models failed one after another on its server errors.
-            pool.sort(key=lambda x: x["kind"] in failed_kinds)
+            # After a weak account (OpenCode, Antigravity, Grok) failed, an untried Claude or Codex goes before any other weak one, on heavy.
+            weak_failed = bool(failed_kinds - set(STRONG_KINDS))
+            if escalate and level not in ("heavy", "max") and any(x["kind"] in STRONG_KINDS for x in pool):
+                level = "heavy"
+                pool = [x for x in pool if x["kind"] in STRONG]
+            pool.sort(key=lambda x: (weak_failed and x["kind"] not in STRONG_KINDS, x["kind"] in failed_kinds))
             a = pool[0]
             BUSY[a["id"]] = BUSY.get(a["id"], 0) + 1
         tried.append(a["id"])
@@ -1159,6 +1167,9 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             failure = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", err.strip() or out.strip() or f"exit {code}").split())[-400:]
             failed_try(job, a, model, code, began, failure, "brief" if code == 124 else "account")
             failed_kinds.add(a["kind"])
+            quick = code not in (0, 124) and time.time() - began < QUICK
+            spent += a["kind"] in STRONG_KINDS and not quick
+            escalate = escalate or a["kind"] not in STRONG_KINDS and not quick
             if code == 124 and level not in ("heavy", "max"):
                 level = "heavy"  # bigger than its level: the next try gets a strong account and 20 minutes instead of another 10
             continue
@@ -1177,6 +1188,8 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                                 "finish only what the check still needs, and never revert them.")
                 failed_try(job, a, model, code, began, failure, "code" if CHECK_ERROR.search(tail) else "brief")
                 failed_kinds.add(a["kind"])
+                spent += a["kind"] in STRONG_KINDS
+                escalate = escalate or a["kind"] not in STRONG_KINDS
                 if check_failure in check_fails:
                     # The same check output after two accounts' work: the check itself fails, another try only redoes it.
                     # Said in the reply, or the chat redid the work here against the same check (2026-11-23, 334K tokens).
@@ -2030,7 +2043,7 @@ def selftest():
     assert [a["id"] for a in order(mixed, {"x": 1}, "heavy")] == ["g", "c", "x"]
     mixed[2]["slow_day"] = today()
     assert [a["id"] for a in order(mixed, {}, "heavy")] == ["g", "c", "x"] and order(mixed, {}, "standard")[0]["id"] == "o"
-    assert [a["id"] for a in order([{"id": "ap", "kind": "api"}, {"id": "ag", "kind": "antigravity"}, {"id": "c", "kind": "claude"}], {}, "heavy")] == ["c", "ag"]
+    assert [a["id"] for a in order([{"id": "ap", "kind": "api"}, {"id": "ag", "kind": "antigravity", "paid": True, "home": "/h"}, {"id": "c", "kind": "claude"}], {}, "heavy")] == ["c", "ag"]
     assert [a["id"] for a in order([{"id": "zz", "kind": "teleport"}, {"id": "c", "kind": "claude"}], {})] == ["c"]  # an unknown kind never enters the pool
     mixed = [{"id": "g", "kind": "grok", "used": 0, "day": today()}, {"id": "x", "kind": "codex", "used": 5, "day": today()}]
     assert order(mixed, {}, level="standard")[0]["id"] == "x" and order(mixed, {}, level="heavy")[0]["id"] == "g"
@@ -2424,7 +2437,7 @@ def selftest():
             assert AUTH.search("API key not valid")
             mcp_real = {k: g[k] for k in ("load", "session_mcp", "with_auth", "mcp_rules")}
             try:
-                g.update(load=lambda: {"accounts": [{"id": "ag", "kind": "antigravity", "paid": True}]},
+                g.update(load=lambda: {"accounts": [{"id": "ag", "kind": "antigravity", "paid": True, "home": "/h"}]},
                          session_mcp=lambda cwd: {"test": {}}, with_auth=lambda servers: (servers, []),
                          mcp_rules=lambda servers, cwd=None: ([], [], [], {}))
                 assert brief("look", "search", None, None, None, ".", ["test"]) == "Antigravity delegates do not take MCP servers yet."
@@ -2857,6 +2870,32 @@ def selftest():
         g["run_check"] = lambda check, cwd, timeout=300: (1, "selftest ok")
         r = brief("copy", "edit", "echo 'selftest ok'; test 1 = 2", "standard", None, ".")
         assert "check `echo 'selftest ok'; test 1 = 2` exited 1: selftest ok" in r and "no error in the output" in r, r
+        # A failed weak account (OpenCode, Antigravity) hands over to an untried Claude or Codex, on heavy; a quick provider error
+        # never uses one of MAX_TRIES, and a try only runs out of accounts, not of tries, while a strong one is left.
+        outs = []
+        real["AGY_MODELS"] = g["AGY_MODELS"]
+        g["AGY_MODELS"] = ["gemini-4-hydrogen-high"]
+        g.update(touched=lambda cwd: {}, run_check=lambda check, cwd, timeout=300: (outs.append(1), (0, "pass") if len(outs) == 3 else (1, f"fail {len(outs)}"))[1])
+        accounts[:] = [{"id": "o1", "kind": "opencode", "model": "p/m"}, {"id": "o2", "kind": "opencode", "model": "p/m"}, {"id": "ag", "kind": "antigravity", "paid": True, "home": "/h"},
+                       {"id": "x", "kind": "codex"}, {"id": "c", "kind": "claude"}]
+        g["load"] = lambda: {"accounts": [dict(a) for a in accounts], "order_mode": "custom", "order": [a["id"] for a in accounts]}
+        tries.clear()
+        job, replies[:] = {}, [(0, "ok", "")] * 3
+        r = brief("fix x", "edit", "check-it", "standard", None, ".", job=job)  # o1 fails the check, so codex and claude run on heavy; claude's passes
+        assert r.startswith("Done by c") and tries == [("opencode", 600), ("codex", 1200), ("claude", 1200)], (r, tries)
+        outs.clear()
+        tries.clear()
+        accounts[:] = [{"id": "ag", "kind": "antigravity", "paid": True, "home": "/h"}, {"id": "o1", "kind": "opencode", "model": "p/m"}, {"id": "x", "kind": "codex"}, {"id": "c", "kind": "claude"}]
+        job, replies[:] = {}, [(0, "ok", "")] * 3
+        g["run_check"] = lambda check, cwd, timeout=300: (outs.append(1), (0, "pass") if len(outs) == 2 else (1, "fail 1"))[1]
+        r = brief("fix x", "edit", "check-it", "heavy", None, ".", job=job)  # agy's work fails the check: Codex or Claude takes over, not OpenCode
+        assert r.startswith("Done by x") and len(tries) == 2, (r, tries)
+        assert [f["account"] for f in job["failures"]] == ["ag"] and "o1" not in [f["account"] for f in job["failures"]], job
+        tries.clear()
+        accounts[:] = [{"id": "x", "kind": "codex"}, {"id": "c", "kind": "claude"}, {"id": "c2", "kind": "claude"}, {"id": "c3", "kind": "claude"}, {"id": "c4", "kind": "claude"}]
+        replies[:] = [(1, "", "Unexpected server error")] * 5
+        r = brief("fix x", "edit", None, "standard", None, ".")
+        assert len(tries) == 5 and r.startswith("frugal: no secondary account finished this"), (r, tries)
         # The same OpenCode error three times in a day, ids aside, benches the account for six hours; another error or a success restarts the count.
         accounts[:] = [{"id": "c", "kind": "claude"}]
         g["load"] = lambda: {"accounts": accounts}
