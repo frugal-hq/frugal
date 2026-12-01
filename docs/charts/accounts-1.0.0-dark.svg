@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" width="720" height="340" role="img" aria-labelledby="t d">
+<title id="t">Opus 5.5 on 10 larger tasks: with and without secondary accounts</title>
+<desc id="d">Opus 5.5 on 10 larger tasks. Runs that passed every check and main-account cost against Claude Code: Claude Code 90%; ponytail 5.3.3 87% (-17%); frugal without accounts 100% (-18%); frugal 1.0.0 with secondary accounts 100% (-54%).</desc>
+<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="var(--cave)"/></pattern></defs>
+<style>
+svg { --ink: #f0f6fc; --muted: #9198a1; --rule: #3d444d; --surface: #0d1117; --cc: #4f8fe0; --cave: #a371f7; --pony: #6e7681; --fru: #c28422;
+  --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
+.title { font-size: 17px; font-weight: 600; } .head { font-size: 14px; font-weight: 600; }
+.sub, .tick, .note { font-size: 12px; fill: var(--muted); } .mid { text-anchor: middle; } .end { text-anchor: end; }
+.grid { stroke: var(--rule); stroke-width: 1; } .ref { stroke: var(--muted); stroke-width: 1.5; }
+.cc { fill: var(--cc); } .cave { fill: var(--cave); } .pony { fill: var(--pony); } .fru { fill: var(--fru); } .half { fill-opacity: 0.5; }
+.est { fill: url(#hatch); stroke: var(--cave); stroke-width: 1; }
+</style>
+<rect width="720" height="340" fill="var(--surface)"/>
+<text class="title" x="16" y="28">Opus 5.5 on 10 larger tasks: with and without secondary accounts</text>
+<text class="sub" x="16" y="48">ponytail's harness (deleg10), 2 or 3 runs per task, 2026-11-30. Cost is the main account's.</text>
+<text class="head" x="16" y="88">Runs that passed every check</text>
+<text class="head" x="400" y="88">Cost against Claude Code (lower is cheaper)</text>
+<line class="grid" x1="680.0" x2="680.0" y1="96" y2="224"/><text class="tick mid" x="680.0" y="240">+40%</text>
+<line class="grid" x1="628.0" x2="628.0" y1="96" y2="224"/><text class="tick mid" x="628.0" y="240">+20%</text>
+<line class="ref" x1="576.0" x2="576.0" y1="96" y2="224"/><text class="tick mid" x="576.0" y="240">0%</text>
+<line class="grid" x1="524.0" x2="524.0" y1="96" y2="224"/><text class="tick mid" x="524.0" y="240">-20%</text>
+<line class="grid" x1="472.0" x2="472.0" y1="96" y2="224"/><text class="tick mid" x="472.0" y="240">-40%</text>
+<line class="grid" x1="420.0" x2="420.0" y1="96" y2="224"/><text class="tick mid" x="420.0" y="240">-60%</text>
+<line class="grid" x1="340.0" x2="340.0" y1="96" y2="224"/><text class="tick mid" x="340.0" y="240">100%</text>
+<line class="grid" x1="255.0" x2="255.0" y1="96" y2="224"/><text class="tick mid" x="255.0" y="240">50%</text>
+<line class="grid" x1="170.0" x2="170.0" y1="96" y2="224"/><text class="tick mid" x="170.0" y="240">0%</text>
+<text class="end" x="160" y="117.0">Claude Code</text>
+<path class="cc" d="M170 104H319.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> Claude Code: 90% (18/20)</title></path><text x="329.0" y="117.0">90%</text>
+<text class="note" x="582.0" y="117.0">reference</text>
+<text class="end" x="160" y="147.0">ponytail 5.3.3</text>
+<path class="pony" d="M170 134H313.33333333333337a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> ponytail 5.3.3: 87% (26/30)</title></path><text x="323.33333333333337" y="147.0">87%</text>
+<path class="pony" d="M576.0 134H536.84a4 4 0 0 0 -4 4v10a4 4 0 0 0 4 4H576.0z"><title> ponytail 5.3.3: -17%</title></path><text class="end" x="526.84" y="147.0">-17%</text>
+<text class="end" x="160" y="177.0">frugal, no accounts</text>
+<path class="fru half" d="M170 164H336.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> frugal, no accounts: 100% (20/20)</title></path><text x="346.0" y="177.0">100%</text>
+<path class="fru half" d="M576.0 164H533.46a4 4 0 0 0 -4 4v10a4 4 0 0 0 4 4H576.0z"><title> frugal, no accounts: -18%</title></path><text class="end" x="523.46" y="177.0">-18%</text>
+<text class="end" x="160" y="207.0">frugal 1.0.0 + accounts</text>
+<path class="fru" d="M170 194H336.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H170z"><title> frugal 1.0.0 + accounts: 100% (30/30)</title></path><text x="346.0" y="207.0">100%</text>
+<path class="fru" d="M576.0 194H438.3a4 4 0 0 0 -4 4v10a4 4 0 0 0 4 4H576.0z"><title> frugal 1.0.0 + accounts: -54%</title></path><text class="end" x="428.3" y="207.0">-54%</text>
+<text class="note" x="16" y="272">Claude Code and frugal without accounts ran in one batch; ponytail and frugal with accounts in another.</text>
+<text class="note" x="16" y="290">With accounts, the delegate (Sonnet on another account) reads the code and writes the change.</text>
+<text class="note" x="16" y="308">Counting the delegate's cost, frugal with accounts is about 27% cheaper than Claude Code per run.</text>
+<text class="note" x="16" y="326">Haiku and Sonnet do not delegate, so on them accounts change nothing.</text>
+</svg>

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="t d">
+<title id="t">Claude Code, caveman, ponytail and frugal</title>
+<desc id="d">39 tasks. Runs that passed every check and cost against Claude Code. Haiku 4.5: Claude Code 99%, caveman 96% (+6%), ponytail 97% (-3%), frugal 100% (+0%). Sonnet 5.5: Claude Code 100%, caveman 99% (+24%), ponytail 99% (-10%), frugal 100% (-0%). Opus 5.5, 8 tasks: Claude Code 94%, caveman not run (estimate +15%), ponytail 100% (-38%), frugal 100% (-42%).</desc>
+<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="var(--cave)"/></pattern></defs>
+<style>
+svg { --ink: #f0f6fc; --muted: #9198a1; --rule: #3d444d; --surface: #0d1117; --cc: #4f8fe0; --cave: #a371f7; --pony: #6e7681; --fru: #c28422;
+  --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
+.title { font-size: 17px; font-weight: 600; } .head { font-size: 14px; font-weight: 600; }
+.sub, .tick, .note { font-size: 12px; fill: var(--muted); } .mid { text-anchor: middle; } .end { text-anchor: end; }
+.grid { stroke: var(--rule); stroke-width: 1; } .ref { stroke: var(--muted); stroke-width: 1.5; }
+.cc { fill: var(--cc); } .cave { fill: var(--cave); } .pony { fill: var(--pony); } .fru { fill: var(--fru); } .half { fill-opacity: 0.5; }
+.est { fill: url(#hatch); stroke: var(--cave); stroke-width: 1; }
+</style>
+<rect width="720" height="440" fill="var(--surface)"/>
+<text class="title" x="16" y="28">Claude Code, caveman, ponytail and frugal</text>
+<text class="sub" x="16" y="48">ponytail's harness, 39 tasks (Opus: 8), 2 runs each, 2026-11-27 and 28. All tools of a model ran in one batch.</text>
+<rect class="cc" x="16" y="62" width="12" height="12" rx="2"/><text x="34" y="73">Claude Code</text>
+<rect class="cave" x="127" y="62" width="12" height="12" rx="2"/><text x="145" y="73">caveman</text>
+<rect class="pony" x="210" y="62" width="12" height="12" rx="2"/><text x="228" y="73">ponytail 5.3.3</text>
+<rect class="fru" x="342" y="62" width="12" height="12" rx="2"/><text x="360" y="73">frugal</text>
+<text class="head" x="16" y="112">Runs that passed every check</text>
+<text class="head" x="400" y="112">Cost against Claude Code (lower is cheaper)</text>
+<line class="grid" x1="680.0" x2="680.0" y1="120" y2="360"/><text class="tick mid" x="680.0" y="376">+40%</text>
+<line class="grid" x1="628.0" x2="628.0" y1="120" y2="360"/><text class="tick mid" x="628.0" y="376">+20%</text>
+<line class="ref" x1="576.0" x2="576.0" y1="120" y2="360"/><text class="tick mid" x="576.0" y="376">0%</text>
+<line class="grid" x1="524.0" x2="524.0" y1="120" y2="360"/><text class="tick mid" x="524.0" y="376">-20%</text>
+<line class="grid" x1="472.0" x2="472.0" y1="120" y2="360"/><text class="tick mid" x="472.0" y="376">-40%</text>
+<line class="grid" x1="420.0" x2="420.0" y1="120" y2="360"/><text class="tick mid" x="420.0" y="376">-60%</text>
+<line class="grid" x1="340.0" x2="340.0" y1="120" y2="360"/><text class="tick mid" x="340.0" y="376">100%</text>
+<line class="grid" x1="255.0" x2="255.0" y1="120" y2="360"/><text class="tick mid" x="255.0" y="376">50%</text>
+<line class="grid" x1="170.0" x2="170.0" y1="120" y2="360"/><text class="tick mid" x="170.0" y="376">0%</text>
+<path class="cc" d="M170 128H333.8205128205128a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Haiku 4.5 Claude Code: 99% (77/78)</title></path><text x="343.8205128205128" y="138.0">99%</text>
+<text class="note" x="582.0" y="138.0">reference</text>
+<path class="cave" d="M170 144H329.46153846153845a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Haiku 4.5 caveman: 96% (75/78)</title></path><text x="339.46153846153845" y="154.0">96%</text>
+<path class="cave" d="M576.0 144H588.64a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H576.0z"><title>Haiku 4.5 caveman: +6%</title></path><text x="598.64" y="154.0">+6%</text>
+<path class="pony" d="M170 160H331.64102564102564a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Haiku 4.5 ponytail 5.3.3: 97% (76/78)</title></path><text x="341.64102564102564" y="170.0">97%</text>
+<path class="pony" d="M576.0 160H572.2a4 4 0 0 0 -4 4v4a4 4 0 0 0 4 4H576.0z"><title>Haiku 4.5 ponytail 5.3.3: -3%</title></path><text class="end" x="562.2" y="170.0">-3%</text>
+<path class="fru" d="M170 176H336.0a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Haiku 4.5 frugal: 100% (78/78)</title></path><text x="346.0" y="186.0">100%</text>
+<path class="fru" d="M576.0 176H576.0a0.7799999999999727 0.7799999999999727 0 0 1 0.7799999999999727 0.7799999999999727v10.440000000000055a0.7799999999999727 0.7799999999999727 0 0 1 -0.7799999999999727 0.7799999999999727H576.0z"><title>Haiku 4.5 frugal: 0%</title></path><text x="582.78" y="186.0">0%</text>
+<text class="end" x="160" y="162.0" style="font-weight:600">Haiku 4.5</text>
+<path class="cc" d="M170 212H336.0a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Sonnet 5.5 Claude Code: 100% (78/78)</title></path><text x="346.0" y="222.0">100%</text>
+<text class="note" x="582.0" y="222.0">reference</text>
+<path class="cave" d="M170 228H333.8205128205128a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Sonnet 5.5 caveman: 99% (77/78)</title></path><text x="343.8205128205128" y="238.0">99%</text>
+<path class="cave" d="M576.0 228H635.44a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H576.0z"><title>Sonnet 5.5 caveman: +24%</title></path><text x="645.44" y="238.0">+24%</text>
+<path class="pony" d="M170 244H333.8205128205128a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Sonnet 5.5 ponytail 5.3.3: 99% (77/78)</title></path><text x="343.8205128205128" y="254.0">99%</text>
+<path class="pony" d="M576.0 244H554.78a4 4 0 0 0 -4 4v4a4 4 0 0 0 4 4H576.0z"><title>Sonnet 5.5 ponytail 5.3.3: -10%</title></path><text class="end" x="544.78" y="254.0">-10%</text>
+<path class="fru" d="M170 260H336.0a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Sonnet 5.5 frugal: 100% (78/78)</title></path><text x="346.0" y="270.0">100%</text>
+<path class="fru" d="M576.0 260H576.0a0.7799999999999727 0.7799999999999727 0 0 0 -0.7799999999999727 0.7799999999999727v10.440000000000055a0.7799999999999727 0.7799999999999727 0 0 0 0.7799999999999727 0.7799999999999727H576.0z"><title>Sonnet 5.5 frugal: 0%</title></path><text class="end" x="569.22" y="270.0">0%</text>
+<text class="end" x="160" y="246.0" style="font-weight:600">Sonnet 5.5</text>
+<path class="cc" d="M170 296H325.375a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Opus 5.5 Claude Code: 94% (15/16)</title></path><text x="335.375" y="306.0">94%</text>
+<text class="note" x="582.0" y="306.0">reference</text>
+<text class="note" x="174" y="322.0">not run</text>
+<path class="cave est" d="M576.0 312H612.04a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H576.0z"><title>Opus 5.5 caveman: +15% est.</title></path><text x="622.04" y="322.0">+15% est.</text>
+<path class="pony" d="M170 328H336.0a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Opus 5.5 ponytail 5.3.3: 100% (16/16)</title></path><text x="346.0" y="338.0">100%</text>
+<path class="pony" d="M576.0 328H479.9a4 4 0 0 0 -4 4v4a4 4 0 0 0 4 4H576.0z"><title>Opus 5.5 ponytail 5.3.3: -38%</title></path><text class="end" x="469.9" y="338.0">-38%</text>
+<path class="fru" d="M170 344H336.0a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4H170z"><title>Opus 5.5 frugal: 100% (16/16)</title></path><text x="346.0" y="354.0">100%</text>
+<path class="fru" d="M576.0 344H471.84000000000003a4 4 0 0 0 -4 4v4a4 4 0 0 0 4 4H576.0z"><title>Opus 5.5 frugal: -42%</title></path><text class="end" x="461.84000000000003" y="354.0">-42%</text>
+<text class="end" x="160" y="330.0" style="font-weight:600">Opus 5.5</text>
+<text class="note" x="16" y="408">Cost: per-task ratio against plain Claude Code, geometric mean. frugal: the builds of those days, before 1.0.0.</text>
+<text class="note" x="16" y="426">caveman was not run on Opus: its estimate is the mean of its Haiku (+6%) and Sonnet (+24%) cost.</text>
+</svg>
