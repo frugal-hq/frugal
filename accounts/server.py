@@ -554,9 +554,11 @@ def choose(a, kind, level=None, effort=None):
         model = max((slug for slug in models if re.fullmatch(rf"gpt-[\d.]+-{model}", slug)),
                     key=lambda slug: tuple(map(int, slug.split("-")[1].split("."))), default=None)
     if a["kind"] == "antigravity":
-        name = "flash" if model.startswith("flash") else "(?!flash)[a-z]+"
         tiers = [model.removeprefix("flash-")] + (["high"] if model == "xhigh" else [])
-        model = next((m for t in tiers for m in agy_models(a) if re.fullmatch(rf"gemini-[\d.]+-{name}-{t}", m)), None)
+        if not a.get("paid") and tiers[0] in ("high", "xhigh"):  # free plan: failed 30/54 edits on high, 16 on the quota
+            model, tiers = "medium", ["medium"]
+        pick = lambda name: next((m for t in tiers for m in agy_models(a) if re.fullmatch(rf"gemini-[\d.]+-{name}-{t}", m)), None)
+        model = pick("flash" if model.startswith("flash") else "(?!flash)[a-z]+") or (pick("(?!flash)[a-z]+") if model.startswith("flash") else None)
     if agent(a["kind"]) == "opencode":
         model = a["model"]
     return model, fit(effort or base, rule["efforts"])
@@ -616,12 +618,16 @@ def ranked(accounts, data, kind=None):
     return out
 
 
+def free_agy(a):
+    return a["kind"] == "antigravity" and not a.get("paid")
+
+
 def order(accounts, busy, level=None, data=None, kind=None):
     day = today()
     rank = {a["id"]: i for i, a in enumerate(ranked(accounts, data or {}, kind))}
     pool = ready(accounts)
     if level in ("heavy", "max"):
-        pool = [a for a in pool if a["kind"] in STRONG]
+        pool = [a for a in pool if a["kind"] in STRONG and not free_agy(a)]
     # jobs.jsonl to 2026-11-29: free OpenCode models finished 56% of edits and 47% of runs (Claude, Codex, Grok 80-100%), but 62% of searches.
     # An account under 60% on 10+ jobs of this kind sits out while another can take it; the 30-day window lets it back.
     per = job_stats(kind) if kind else {}
@@ -656,18 +662,17 @@ def codex_models(a=None):
         return []
 
 
-AGY_MODELS = None
+AGY_MODELS = {}
 
 
 def agy_models(a):
-    # `agy models` prints "<id>\t<label>" per line; it needs a signed-in account's env. Newest version first.
-    global AGY_MODELS
-    if AGY_MODELS is None:
+    # `agy models` prints "<id>\t<label>" per line; it needs a signed-in account's env. Newest version first; cached per account.
+    if a["id"] not in AGY_MODELS:
         exe = which("agy")
         r = run_tree([exe, "models"], 60, env=child_env(a)) if exe else None
         models = set(re.findall(r"(?m)^gemini-\d+(?:\.\d+)*-[a-z-]+(?=\s)", r[1])) if r and r[0] == 0 else set()
-        AGY_MODELS = sorted(models, key=lambda m: tuple(map(int, m.split("-")[1].split("."))), reverse=True)
-    return AGY_MODELS
+        AGY_MODELS[a["id"]] = sorted(models, key=lambda m: tuple(map(int, m.split("-")[1].split("."))), reverse=True)
+    return AGY_MODELS[a["id"]]
 
 
 def codex_mcp(a=None):
@@ -700,7 +705,8 @@ def why_none(data, servers, level, now=None):
             continue
         state = ("off" if not a.get("enabled", True) else "logged out" if a.get("needs_login")
                  else f"{'benched for errors' if a.get('bench_reason') == 'errors' else 'config file unreadable' if a.get('bench_reason') == 'config' else 'at its limit'} until {time.strftime('%H:%M', time.localtime(a['exhausted_until']))}" if a.get("exhausted_until", 0) > now
-                 else "over its spend limit" if over_limit(a) else "blocked" if blocked(a, data) else "too light for heavy work" if level in ("heavy", "max") and a["kind"] not in STRONG else "")
+                 else "over its spend limit" if over_limit(a) else "blocked" if blocked(a, data) else "too light for heavy work" if level in ("heavy", "max") and a["kind"] not in STRONG
+                 else "free Antigravity plan is too light for heavy work" if level in ("heavy", "max") and free_agy(a) else "")
         if state:
             states.append(f"{name(a['id'])} {state}")
     return "; ".join(rules + (states or ["no account of those kinds"] if rules else states))
@@ -2137,7 +2143,7 @@ def selftest():
     saved_keys = {k: os.environ.get(k) for k in keys}
     try:
         with tempfile.TemporaryDirectory() as folder:
-            g.update(DIR=Path(folder), FILE=Path(folder) / "accounts.json", PENDING=[], AGY_MODELS=None)
+            g.update(DIR=Path(folder), FILE=Path(folder) / "accounts.json", PENDING=[], AGY_MODELS={})
             shutil.which = lambda name: name + ".cmd"
             calls = []
             quiet = lambda argv, timeout, **kw: (0, "", "")  # no CLI runs for real
@@ -2169,12 +2175,19 @@ def selftest():
                         "gemini-3.8-flash-low\tF\ngemini-3.8-flash-medium\tF\ngemini-3.8-flash-high\tF\ngemini-3.5-flash-low\tF\n"
                         "gemini-3.5-pro-high\tP\nclaude-sonnet-4-6\tS\nclaude-opus-4-6-thinking\tO\ngpt-oss-120b-medium\tG\n")
             g["run_tree"] = lambda argv, timeout, **kw: calls.append((argv, kw["env"]["HOME"])) or (0, agy_list, "Fetching available models...")
-            assert [choose(ag, "edit", lv) for lv in LEVELS] == [("gemini-3.8-flash-low", None), ("gemini-3.8-flash-medium", None),
+            agp = {**ag, "paid": True}
+            assert [choose(agp, "edit", lv) for lv in LEVELS] == [("gemini-3.8-flash-low", None), ("gemini-3.8-flash-medium", None),
                                                                  ("gemini-4-hydrogen-high", None), ("gemini-4-hydrogen-xhigh", None)]
             assert calls == [(["agy.cmd", "models"], home)]  # cached once per process
-            g["AGY_MODELS"] = ["gemini-4-hydrogen-high", "gemini-3.8-flash-low"]
-            assert choose(ag, "edit", "max") == ("gemini-4-hydrogen-high", None)
-            g["AGY_MODELS"] = []
+            assert [choose(ag, "edit", lv)[0] for lv in LEVELS] == ["gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-medium"]  # free: capped at medium
+            g["AGY_MODELS"] = {"ag": ["gemini-4-hydrogen-high", "gemini-3.8-flash-low"]}
+            assert choose(agp, "edit", "max") == ("gemini-4-hydrogen-high", None)
+            g["AGY_MODELS"] = {"ag": ["gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium"]}
+            assert [choose(ag, "edit", lv)[0] for lv in LEVELS[:2]] == ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium"]
+            fa, pa = {"id": "fa", "kind": "antigravity", "home": "/h"}, {"id": "pa", "kind": "antigravity", "paid": True, "home": "/h"}
+            assert "fa" not in [x["id"] for x in order([fa, pa], {}, "heavy")] and "fa" in [x["id"] for x in order([fa, pa], {}, "light")]
+            assert "pa" in [x["id"] for x in order([fa, pa], {}, "heavy")]
+            g["AGY_MODELS"] = {"ag": []}
             assert choose(ag, "search", "light") == (None, None)
             g["run_tree"] = quiet
             assert argv_for(ag, "search", "m", None) == ["agy", "-p", AGY_BRIEF, "--output-format", "json", "--model", "m", "--mode", "plan", "--dangerously-skip-permissions"]
@@ -2885,7 +2898,7 @@ def selftest():
         # never uses one of MAX_TRIES, and a try only runs out of accounts, not of tries, while a strong one is left.
         outs = []
         real["AGY_MODELS"] = g["AGY_MODELS"]
-        g["AGY_MODELS"] = ["gemini-4-hydrogen-high"]
+        g["AGY_MODELS"] = {"ag": ["gemini-4-hydrogen-high"]}
         g.update(touched=lambda cwd: {}, run_check=lambda check, cwd, timeout=300: (outs.append(1), (0, "pass") if len(outs) == 3 else (1, f"fail {len(outs)}"))[1])
         accounts[:] = [{"id": "o1", "kind": "opencode", "model": "p/m"}, {"id": "o2", "kind": "opencode", "model": "p/m"}, {"id": "ag", "kind": "antigravity", "paid": True, "home": "/h"},
                        {"id": "x", "kind": "codex"}, {"id": "c", "kind": "claude"}]
