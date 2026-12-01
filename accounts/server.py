@@ -577,7 +577,7 @@ def job_stats(kind=None):
         last = {}
         for line in JOBS.read_text(encoding="utf-8").splitlines():
             try:
-                j = json.loads(line)
+                j = json.loads(line.strip("\0"))  # a crash can leave NUL bytes before the next appended line
                 last[j["id"]] = j  # a job is logged again as its status changes; the last line wins
             except (ValueError, KeyError, TypeError):
                 continue
@@ -2030,7 +2030,7 @@ def selftest():
                 {"id": "4", "status": "failed", "account": "x", "failures": [], "start": now},
                 {"id": "5", "status": "cancelled", "account": "o", "start": now}, {"id": "6", "status": "done", "account": "c", "start": old},
                 {"id": "7", "status": "running", "account": "c", "start": now}]
-        JOBS.write_text("\n".join(map(json.dumps, rows)) + "\nnot json\n", encoding="utf-8")
+        JOBS.write_text("\n".join(map(json.dumps, rows[:2])) + "\n" + "\0" * 8 + "\n".join(map(json.dumps, rows[2:])) + "\nnot json\n", encoding="utf-8")
         assert job_stats() == {"g": (2, 2), "x": (2, 0), "c": (1, 0)} and job_stats() is job_stats()
         accts = [{"id": "x", "kind": "codex"}, {"id": "g", "kind": "grok"}, {"id": "c", "kind": "claude"}, {"id": "o", "kind": "opencode"}, {"id": "x2", "kind": "codex"}]
         assert [a["id"] for a in ranked(accts, {})] == ["g", "x2", "o", "c", "x"]
