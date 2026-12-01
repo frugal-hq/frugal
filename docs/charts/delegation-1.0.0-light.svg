@@ -1,52 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 582" width="720" height="582" role="img" aria-labelledby="t d">
-<title id="t">Delegation cost on 10 larger tasks</title>
-<desc id="d">Delegation cost on 10 larger tasks. Opus 5.5 with other accounts: main-account cost against ponytail 5.3.3: Delegate reads and designs (1.0.0) -46.8%; One edit job up front (earlier build) -11.8%; Test runs left to the model -2.1%; Hook sends test runs out -2.5%; Hook denies the 2nd edit here +3.7%. Claude subagents on the same account, earlier build: cost against no subagents: Haiku 4.5 +29.0%; Sonnet 5.5 +22.1%; Opus 5.5 +14.0%.</desc>
-<style>
-svg { --ink: #1f2328; --muted: #59636e; --rule: #d1d9e0; --accent: #a86a12; --base: #8c959f; --surface: #ffffff;
-  --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
-text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
-.title { font-size: 17px; font-weight: 600; } .head { font-size: 14px; font-weight: 600; }
-.sub, .tick, .note { font-size: 12px; fill: var(--muted); } .mid { text-anchor: middle; } .end { text-anchor: end; }
-.grid { stroke: var(--rule); stroke-width: 1; } .ref { stroke: var(--muted); stroke-width: 1.5; }
-.f { fill: var(--accent); } .g { fill: var(--accent); fill-opacity: 0.45; } .p { fill: var(--base); }
-</style>
-<rect width="720" height="582" fill="var(--surface)"/>
-<text class="title" x="16" y="28">Delegation cost on 10 larger tasks</text>
-<text class="sub" x="16" y="48">Lower is cheaper. ponytail's harness, deleg10, 2 or 4 runs per task, 2026-11-28 to 30.</text>
-<line class="grid" x1="660.0" x2="660.0" y1="380" y2="512"/>
-<line class="grid" x1="588.0" x2="588.0" y1="380" y2="512"/>
-<line class="ref" x1="516.0" x2="516.0" y1="380" y2="512"/>
-<line class="grid" x1="444.0" x2="444.0" y1="380" y2="512"/>
-<line class="grid" x1="372.0" x2="372.0" y1="380" y2="512"/>
-<line class="grid" x1="300.0" x2="300.0" y1="380" y2="512"/>
-<line class="grid" x1="660.0" x2="660.0" y1="100" y2="320"/>
-<line class="grid" x1="588.0" x2="588.0" y1="100" y2="320"/>
-<line class="ref" x1="516.0" x2="516.0" y1="100" y2="320"/>
-<line class="grid" x1="444.0" x2="444.0" y1="100" y2="320"/>
-<line class="grid" x1="372.0" x2="372.0" y1="100" y2="320"/>
-<line class="grid" x1="300.0" x2="300.0" y1="100" y2="320"/>
-<text class="head" x="16" y="86">Opus 5.5 with other accounts: main-account cost against ponytail 5.3.3</text>
-<text x="16" y="116">Delegate reads and designs (1.0.0)</text><text class="note" x="16" y="131">20 runs: 18 edit jobs on Sonnet</text><path class="f" d="M516.0 110H351.52a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4H516.0z"><title>Delegate reads and designs (1.0.0): -46.8%</title></path><text class="end" x="341.52" y="122">-47%</text>
-<text x="16" y="160">One edit job up front (earlier build)</text><text class="note" x="16" y="175">40 runs: 13 edit jobs, 15 test runs</text><path class="g" d="M516.0 154H477.52a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4H516.0z"><title>One edit job up front (earlier build): -11.8%</title></path><text class="end" x="467.52" y="166">-12%</text>
-<text x="16" y="204">Test runs left to the model</text><text class="note" x="16" y="219">20 runs: 6 edit jobs, 9 test runs</text><path class="g" d="M516.0 198H512.44a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4H516.0z"><title>Test runs left to the model: -2.1%</title></path><text class="end" x="502.44" y="210">-2%</text>
-<text x="16" y="248">Hook sends test runs out</text><text class="note" x="16" y="263">20 runs, same batch as ponytail</text><path class="g" d="M516.0 242H511.0a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4H516.0z"><title>Hook sends test runs out: -2.5%</title></path><text class="end" x="501.0" y="254">-2%</text>
-<text x="16" y="292">Hook denies the 2nd edit here</text><text class="note" x="16" y="307">20 runs: 4 edit jobs</text><path class="g" d="M516.0 286H525.3199999999999a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H516.0z"><title>Hook denies the 2nd edit here: +3.7%</title></path><text x="535.3199999999999" y="298">+4%</text>
-<text class="tick mid" x="300.0" y="334">-60%</text>
-<text class="tick mid" x="372.0" y="334">-40%</text>
-<text class="tick mid" x="444.0" y="334">-20%</text>
-<text class="tick mid" x="516.0" y="334">0%</text>
-<text class="tick mid" x="588.0" y="334">+20%</text>
-<text class="tick mid" x="660.0" y="334">+40%</text>
-<text class="head" x="16" y="366">Claude subagents on the same account, earlier build: cost against no subagents</text>
-<text x="16" y="396">Haiku 4.5</text><text class="note" x="16" y="411">20 runs, 15 with a subagent</text><path class="p" d="M516.0 390H616.4a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H516.0z"><title>Haiku 4.5: +29.0%</title></path><text x="626.4" y="402">+29%</text>
-<text x="16" y="440">Sonnet 5.5</text><text class="note" x="16" y="455">20 runs, 4 with a subagent</text><path class="p" d="M516.0 434H591.56a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H516.0z"><title>Sonnet 5.5: +22.1%</title></path><text x="601.56" y="446">+22%</text>
-<text x="16" y="484">Opus 5.5</text><text class="note" x="16" y="499">20 runs, 9 with a subagent</text><path class="p" d="M516.0 478H562.4a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H516.0z"><title>Opus 5.5: +14.0%</title></path><text x="572.4" y="490">+14%</text>
-<text class="tick mid" x="300.0" y="526">-60%</text>
-<text class="tick mid" x="372.0" y="526">-40%</text>
-<text class="tick mid" x="444.0" y="526">-20%</text>
-<text class="tick mid" x="516.0" y="526">0%</text>
-<text class="tick mid" x="588.0" y="526">+20%</text>
-<text class="tick mid" x="660.0" y="526">+40%</text>
-<text class="note" x="16" y="552">Opus rows: per-task cost ratio, geometric mean; delegates bill the other accounts and are not counted.</text>
-<text class="note" x="16" y="570">Subagent rows: mean cost per run, subagents included, since they bill the same account.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 514" width="720" height="514" role="img" aria-labelledby="t d">
+<title id="t">Delegation on 10 larger tasks</title><desc id="d">Opus 5.5 with secondary accounts, main-account cost vs ponytail 5.3.3 (= 100%): frugal 1.0.0: delegate reads and designs 53%, One edit job up front (earlier build) 88%, Test runs left to the model 98%, Hook sends test runs out 98%, Hook denies the second edit 104%. Claude subagents on the same account vs no subagents (= 100%), earlier build: Haiku 4.5 129%, Sonnet 5.5 122%, Opus 5.5 114%. Lower is better. deleg10, 2026-11-30.</desc>
+<style>svg{--ink:#1f2328;--muted:#59636e;--grid:#d1d9e0;--surface:#ffffff;--cc:#afb8c1;--cave:#6a4ce2;--pony:#00a383;--fru:#b97f08;--logo:#b97f08;}
+text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:var(--ink);font-size:12px}
+.kick{font-size:11px;letter-spacing:.12em;fill:var(--muted)}.head{font-size:20px;font-weight:700}.hi{fill:var(--fru)}
+.axis{font-size:11px;fill:var(--muted)}.grp{font-size:13px;font-weight:600}.sub{font-size:11px;fill:var(--muted)}
+.val{font-size:11px}.best{font-size:11px;font-weight:700}.note{font-size:11px;fill:var(--muted)}
+.grid{stroke:var(--grid);stroke-width:1}.ref{stroke:var(--muted);stroke-width:1;stroke-dasharray:4 3}
+.cc{fill:var(--cc)}.cave{fill:var(--cave)}.pony{fill:var(--pony)}.fru{fill:var(--fru)}.est{fill:url(#hc)}.sec{fill:url(#hf)}</style>
+<rect width="720" height="514" rx="12" fill="var(--surface)"/>
+<g transform="translate(14 18) scale(.09)"><path fill="var(--logo)" fill-rule="evenodd" d="M84 216L84 140L64 140A20 20 0 0 1 64 100L84 100L84 92A64 64 0 0 1 148 28L168 28A20 20 0 0 1 168 68L148 68A24 24 0 0 0 124 92L124 100L134 100A20 20 0 0 1 134 140L124 140L124 216A20 20 0 0 1 84 216ZM172 120A20 20 0 0 1 212 120A20 20 0 0 1 172 120Z"/></g>
+<text class="kick" x="40" y="35">FRUGAL 1.0.0 · MAIN-ACCOUNT COST</text>
+<text class="head" x="16" y="70">Delegation on 10 larger tasks</text>
+<line class="grid" x1="64" x2="704" y1="426.0" y2="426.0"/><text class="axis" x="56" y="430.0" text-anchor="end">0%</text>
+<line class="grid" x1="64" x2="704" y1="387.7" y2="387.7"/><text class="axis" x="56" y="391.7" text-anchor="end">25%</text>
+<line class="grid" x1="64" x2="704" y1="349.3" y2="349.3"/><text class="axis" x="56" y="353.3" text-anchor="end">50%</text>
+<line class="grid" x1="64" x2="704" y1="311.0" y2="311.0"/><text class="axis" x="56" y="315.0" text-anchor="end">75%</text>
+<line class="grid" x1="64" x2="704" y1="234.3" y2="234.3"/><text class="axis" x="56" y="238.3" text-anchor="end">125%</text>
+<line class="grid" x1="64" x2="704" y1="196.0" y2="196.0"/><text class="axis" x="56" y="200.0" text-anchor="end">150%</text>
+<line class="ref" x1="64" x2="704" y1="272.7" y2="272.7"/><text class="axis" x="56" y="276.7" text-anchor="end">100%</text><text class="axis" x="16" y="182">Baseline = 100%</text>
+<text class="grp" x="64.0" y="100">Opus 5.5 with secondary accounts, main-account cost</text>
+<text class="grp" x="64.0" y="117">vs ponytail 5.3.3 (= 100%)</text>
+<path class="fru" d="M86.0 426.0V348.7Q86.0 344.7 90.0 344.7H126.0Q130.0 344.7 130.0 348.7V426.0Z"/>
+<text class="best" x="108.0" y="338.7" text-anchor="middle">53%</text>
+<text class="best" x="108.0" y="446" text-anchor="middle">frugal 1.0.0:</text>
+<text class="best" x="108.0" y="461" text-anchor="middle">delegate reads</text>
+<text class="best" x="108.0" y="476" text-anchor="middle">and designs</text>
+<path class="cc" d="M174.0 426.0V295.1Q174.0 291.1 178.0 291.1H214.0Q218.0 291.1 218.0 295.1V426.0Z"/>
+<text class="val" x="196.0" y="285.1" text-anchor="middle">88%</text>
+<text class="val" x="196.0" y="446" text-anchor="middle">One edit job</text>
+<text class="val" x="196.0" y="461" text-anchor="middle">up front</text>
+<text class="val" x="196.0" y="476" text-anchor="middle">(earlier build)</text>
+<path class="cc" d="M262.0 426.0V279.7Q262.0 275.7 266.0 275.7H302.0Q306.0 275.7 306.0 279.7V426.0Z"/>
+<text class="val" x="284.0" y="269.7" text-anchor="middle">98%</text>
+<text class="val" x="284.0" y="446" text-anchor="middle">Test runs left</text>
+<text class="val" x="284.0" y="461" text-anchor="middle">to the model</text>
+<path class="cc" d="M350.0 426.0V279.7Q350.0 275.7 354.0 275.7H390.0Q394.0 275.7 394.0 279.7V426.0Z"/>
+<text class="val" x="372.0" y="269.7" text-anchor="middle">98%</text>
+<text class="val" x="372.0" y="446" text-anchor="middle">Hook sends</text>
+<text class="val" x="372.0" y="461" text-anchor="middle">test runs out</text>
+<path class="cc" d="M438.0 426.0V270.5Q438.0 266.5 442.0 266.5H478.0Q482.0 266.5 482.0 270.5V426.0Z"/>
+<text class="val" x="460.0" y="260.5" text-anchor="middle">104%</text>
+<text class="val" x="460.0" y="446" text-anchor="middle">Hook denies</text>
+<text class="val" x="460.0" y="461" text-anchor="middle">the second edit</text>
+<text class="grp" x="520.0" y="100">Claude subagents on the</text>
+<text class="grp" x="520.0" y="117">same account vs no</text>
+<text class="grp" x="520.0" y="134">subagents (= 100%),</text>
+<text class="grp" x="520.0" y="151">earlier build</text>
+<path class="cc" d="M528.7 426.0V232.2Q528.7 228.2 532.7 228.2H568.7Q572.7 228.2 572.7 232.2V426.0Z"/>
+<text class="val" x="550.7" y="222.2" text-anchor="middle">129%</text>
+<text class="val" x="550.7" y="446" text-anchor="middle">Haiku</text>
+<text class="val" x="550.7" y="461" text-anchor="middle">4.5</text>
+<path class="cc" d="M590.0 426.0V242.9Q590.0 238.9 594.0 238.9H630.0Q634.0 238.9 634.0 242.9V426.0Z"/>
+<text class="val" x="612.0" y="232.9" text-anchor="middle">122%</text>
+<text class="val" x="612.0" y="446" text-anchor="middle">Sonnet</text>
+<text class="val" x="612.0" y="461" text-anchor="middle">5.5</text>
+<path class="cc" d="M651.3 426.0V255.2Q651.3 251.2 655.3 251.2H691.3Q695.3 251.2 695.3 255.2V426.0Z"/>
+<text class="val" x="673.3" y="245.2" text-anchor="middle">114%</text>
+<text class="val" x="673.3" y="446" text-anchor="middle">Opus</text>
+<text class="val" x="673.3" y="461" text-anchor="middle">5.5</text>
+<text class="note" x="16" y="496">Lower is better. deleg10, 2026-11-30.</text>
 </svg>
