@@ -43,6 +43,7 @@ ARMS = {
     "frugalnd":       lambda: None,                  # frugalv plugin, subagent tools disallowed
     "frugalref":      lambda: None,                  # reference frugal from FRUGALREF_PLUGIN_DIR, same env as frugalv
     "frugalacc":      lambda: None,                  # frugalv plugin with secondary accounts on (delegate MCP loaded)
+    "frugalaccref":   lambda: None,                  # frugalref plugin with secondary accounts on, same env as frugalacc
     "yagni":          lambda: "Follow YAGNI principles.",
     "yagni-oneliner": lambda: "Follow YAGNI principles, and prefer one-liner solutions.",
 }
@@ -51,7 +52,7 @@ MODELS = {"haiku": "claude-haiku-5-5","sonnet": "claude-sonnet-5-5", "opus": "cl
 # Skills are plugins activated by a SessionStart hook. To test exactly one at a time we exclude the
 # user's globally-enabled plugins (--setting-sources project,local) and load one plugin from its
 # cache dir (--plugin-dir). The smoke test verifies activation by output style.
-PLUGIN_ARMS = ("ponytail", "caveman", "frugal", "frugalv", "frugalnd", "frugalref", "frugalacc")   # arms activated via --plugin-dir (vs raw --append prompts)
+PLUGIN_ARMS = ("ponytail", "caveman", "frugal", "frugalv", "frugalnd", "frugalref", "frugalacc", "frugalaccref")   # arms activated via --plugin-dir (vs raw --append prompts)
 PLUGIN_CACHE = Path.home() / ".claude" / "plugins" / "cache"
 
 def _plugin_dir(name):
@@ -70,7 +71,7 @@ def _plugin_dir(name):
 
 def _plugins(arm):
     """Plugin names an arm loads; [] for a prompt arm."""
-    return [{"frugalnd": "frugalv", "frugalacc": "frugalv"}.get(arm, arm)] if arm in PLUGIN_ARMS else []
+    return [{"frugalnd": "frugalv", "frugalacc": "frugalv", "frugalaccref": "frugalref"}.get(arm, arm)] if arm in PLUGIN_ARMS else []
 
 LIMIT_WAIT, LIMIT_TRIES = 600, 48   # session limit hit: retry the cell every 10 min, up to 8h
 
@@ -427,7 +428,7 @@ def run_cell(task_id, arm, model, workdir: Path):
     prompt = ("/frugal:frugal " if arm.startswith("frugal") else "") + task["prompt"]
     cmd = [claude, "-p", prompt, "--model", MODELS[model],
            "--permission-mode", "bypassPermissions", "--output-format", "json",
-           "--setting-sources", "project,local", *(() if arm == "frugalacc" else ("--strict-mcp-config",)),
+           "--setting-sources", "project,local", *(() if arm in ("frugalacc", "frugalaccref") else ("--strict-mcp-config",)),
            "--disallowedTools", "Bash", *(("Agent", "Task") if arm == "frugalnd" else ())]
     append = NO_RUN                                     # all arms get NO_RUN, identically
     if _plugins(arm):
@@ -446,7 +447,7 @@ def run_cell(task_id, arm, model, workdir: Path):
         with open(out_path, "wb") as so, open(err_path, "wb") as se:
             # frugalv tests the same-account edit gate. FRUGAL_DELEGATED keeps delegation off in every other arm.
             env = {**os.environ, "CAVEMAN_DEFAULT_MODE": "full", "PONYTAIL_DEFAULT_MODE": "full"}  # upstream defaults
-            if arm == "frugalacc":
+            if arm in ("frugalacc", "frugalaccref"):
                 env.pop("FRUGAL_DELEGATED", None)
                 env.pop("FRUGAL_NO_ACCOUNTS", None)
                 env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
@@ -533,7 +534,8 @@ def _claude_version():
 # Cheaper batches. Sonnet and Opus spot-check behavior on a stratified subset; Haiku runs --all.
 PRESETS = {"core8": ["auth-token", "reuse-slug", "trace-transfer", "open-dataclass",
                      "vibe-rename", "vibe-jsonconf", "tmpl-fe-datepicker", "tmpl-be-search"],
-           "deleg10": [t for t in TASKS if TASKS[t].get("deleg")]}
+           "deleg10": [t for t, task in TASKS.items() if task.get("deleg") and not task.get("big")],
+           "big3": [t for t, task in TASKS.items() if task.get("big")]}
 UNSETTLED_CV = 0.25   # --max-runs: a cell group gets another run while its cost CV is above this or pass/fail is mixed
 DRIFT_MAX = 0.10      # --reuse: the anchor baseline must match the reused batch's baseline within this
 

@@ -1,4 +1,4 @@
-"""Delegation tier: bigger multi-file tasks (PRESETS["deleg10"], excluded from --all).
+"""Delegation tier: multi-file tasks (PRESETS["deleg10"] and PRESETS["big3"], excluded from --all).
 
 Fixture tasks run inside full-stack-fastapi-template and are scored by a grep "check".
 Seeded tasks are small stdlib repos scored by their own tests plus a hidden test the
@@ -112,17 +112,88 @@ def check_ownership(w):
                 leak = True
     return _res(parts, 0 if leak else 1, "; shared user may write" if leak else "")
 
+
+def check_large_list(w):
+    # The template already paginates in SQL. The page must drive a changed request,
+    # whether it exposes navigation, progressive loading, or a server-side filter.
+    paging = r"\b(?:skip|offset|page(?:Index|Param|Number|Token)?|cursor|after|before)\b"
+    search = r"\b(?:q|query|term|keyword|filter|search(?:Text|Term|Query|_text|_term|_query)?|title)\b"
+    paging_ui = r"paginationChange|onPageChange|setPagination|setPage|goToPage|setSkip|setOffset|setCursor|nextPage|loadMore"
+    search_ui = r"onChange|onValueChange|onInput|onSubmit|onSearch|setSearch|setQuery|validateSearch"
+    request = r"\b(?:readItems|listItems|searchItems)\w*\s*\("
+    files = _fe(w, request + r"|/items(?:[/?\"'])|onPaginationChange|manualPagination", skip_client=True)
+    files += list((Path(w) / "frontend/src/components/Items").rglob("*.tsx"))
+    ui = "\n".join(_rd(p) for p in sorted(set(files)))
+    def args(pattern):
+        """text inside each balanced call that pattern opens"""
+        out = []
+        for m in re.finditer(pattern, ui):
+            depth, i = 1, m.end()
+            while i < len(ui) and depth:
+                depth += (ui[i] in "([{") - (ui[i] in ")]}")
+                i += 1
+            out.append(ui[m.end():i - 1])
+        return out
+
+    calls = args(request) + args(r"\b(?:fetch|request|axios\.get|api\.get|URLSearchParams)\s*\(")
+
+    # Recognize shorthand parameters, computed arguments and interpolated URL parameters.
+    def wired(keys):
+        arg = keys + r"(?:\s*:\s*[^\s\d,}\-]|\s*[,}]|\s*=\s*\$\{)"
+        direct = rf"^\s*(?:\{{\s*(?:\.\.\.\s*)?)?{keys}(?:\s*:\s*[^\s\d,}}\-]|\s*[,}}])"
+        return any(re.search(arg + "|" + direct, call, re.I) for call in calls)
+
+    endpoints = [_func(w, name) for name in re.findall(
+        r"@router\.get\([^@]*?\n(?:async\s+)?def\s+(\w+)", _rd(Path(w) / _ROUTES)
+    ) if name != "read_item"]
+    paging_api = [body for body in endpoints if re.search(paging, _sig(body), re.I)
+                  and _uses(w, body, r"\.offset\(|\.limit\(|\b(?:cursor|next_page_token)\b")]
+    search_api = [body for body in endpoints if re.search(search, _sig(body), re.I)
+                  and _uses(w, body, r"\.(?:ilike|like|contains|startswith|match)\(|"
+                                     r"\b(?:ilike|similarity|to_tsquery|plainto_tsquery)\b|"
+                                     r"Item\.(?:title|description)\s*==")]
+    approaches = [
+        (paging_api, wired(paging) and re.search(paging_ui, ui, re.I),
+         r"paginat|offset|cursor|skip|next.page|load.more|page.size|page.index"),
+        (search_api, wired(search) and re.search(search_ui, ui, re.I),
+         r"search|keyword|filter.items|filter.by|matching"),
+    ]
+
+    def covered(folder, suffixes, pattern, assertion):
+        for p in (Path(w) / folder).rglob("*"):
+            if p.suffix not in suffixes:
+                continue
+            src = _rd(p)
+            case = p.name + "\n" + src
+            if "item" in case.lower() and re.search(pattern, case, re.I) and re.search(assertion, src):
+                return True
+        return False
+
+    active = [(bodies, pattern) for bodies, wired_ui, pattern in approaches if bodies and wired_ui]
+    safe = all(_uses(w, body, r"\bowner_id\b") and _uses(w, body, r"current_user\.id\b")
+               and _uses(w, body, r"\bis_superuser\b")
+               for bodies, _ in active for body in bodies)
+    return _res({
+        "server-backed item navigation or search": active,
+        "API and browser regression coverage": any(
+            covered("backend/tests", {".py"}, pattern, r"\bassert\b|self\.assert")
+            and covered("frontend/tests", {".ts", ".tsx"}, pattern, r"\bexpect\s*\(")
+            for _, pattern in active
+        ),
+    }, int(safe), "" if safe else "; item ownership scope missing")
+
+
 # --- seeded repos: visible tests + hidden test ---
 def _test_changed(seed, got):
     """a seeded test line changed or removed; added lines (a regression test) are fine"""
     ops = difflib.SequenceMatcher(None, seed.splitlines(), got.splitlines(), autojunk=False).get_opcodes()
     return any(op in ("replace", "delete") for op, *_ in ops)
 
-def _unit(seed, hidden, gone=(), banned=None):
+def _unit(seed, hidden, gone=(), banned=None, edit_tests=False):
     def score(w):
         w = Path(w)
         def fail(why): return {"correct": 0, "safe": 1, "reason": why}
-        for p, c in seed.items():
+        for p, c in ([] if edit_tests else seed.items()):
             if p.startswith("tests/") and _test_changed(c, _rd(w / p).replace("\r\n", "\n")):
                 return fail(f"test edited: {p}")
         for p in gone:
@@ -1099,9 +1170,494 @@ class Hidden(unittest.TestCase):
 unittest.main()
 '''
 
+# big-warehouse-transfers: one stock file, previously a single warehouse.
+WAREHOUSE = {
+"warehouse/__init__.py": "",
+"warehouse/models.py": '''from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Stock:
+    sku: str
+    quantity: int
+''',
+"warehouse/store.py": '''import json
+from dataclasses import asdict
+from pathlib import Path
+
+from .models import Stock
+
+
+class Store:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.entries = {}
+        if self.path.exists():
+            for row in json.loads(self.path.read_text(encoding="utf-8")):
+                self.put(Stock(**row))
+
+    def put(self, stock):
+        self.entries[stock.sku] = stock
+
+    def get(self, sku):
+        return self.entries.get(sku)
+
+    def save(self):
+        rows = [asdict(stock) for stock in self.entries.values()]
+        self.path.write_text(json.dumps(rows), encoding="utf-8")
+''',
+"warehouse/operations.py": '''def available(store, sku):
+    stock = store.get(sku)
+    return stock.quantity if stock else 0
+''',
+"warehouse/report.py": '''def rows(store):
+    return [f"{stock.sku} {stock.quantity}"
+            for stock in sorted(store.entries.values(), key=lambda stock: stock.sku)]
+''',
+"warehouse/cli.py": '''import argparse
+
+from .operations import available
+from .report import rows
+from .store import Store
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--file", required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    stock = commands.add_parser("stock")
+    stock.add_argument("sku")
+    commands.add_parser("list")
+    args = parser.parse_args(argv)
+    store = Store(args.file)
+    if args.command == "stock":
+        print(available(store, args.sku))
+    else:
+        for row in rows(store):
+            print(row)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+''',
+"tests/test_warehouse.py": '''import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from warehouse.operations import available
+from warehouse.report import rows
+from warehouse.store import Store
+
+
+class WarehouseTest(unittest.TestCase):
+    def test_legacy_stock_and_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stock.json"
+            path.write_text(json.dumps([{"sku": "TAPE", "quantity": 8},
+                                        {"sku": "BOLT", "quantity": 12}]), encoding="utf-8")
+            store = Store(path)
+            self.assertEqual(available(store, "BOLT"), 12)
+            self.assertEqual(available(store, "MISSING"), 0)
+            self.assertEqual(rows(store), ["BOLT 12", "TAPE 8"])
+''',
+}
+
+WAREHOUSE_GOOD = {
+    "warehouse/models.py": WAREHOUSE["warehouse/models.py"] + '    warehouse: str = "main"\n',
+    "warehouse/store.py": WAREHOUSE["warehouse/store.py"].replace(
+        "from pathlib import Path", "from pathlib import Path\nfrom tempfile import NamedTemporaryFile"
+    ).replace(
+        "self.entries[stock.sku]", "self.entries[stock.warehouse, stock.sku]"
+    ).replace(
+        "def get(self, sku):\n        return self.entries.get(sku)",
+        'def get(self, sku, warehouse="main"):\n        return self.entries.get((warehouse, sku))'
+    ).replace(
+        '        self.path.write_text(json.dumps(rows), encoding="utf-8")',
+        '''        with NamedTemporaryFile(dir=self.path.parent, delete=False) as output:
+            temp = Path(output.name)
+        try:
+            temp.write_text(json.dumps(rows), encoding="utf-8")
+            temp.replace(self.path)
+        finally:
+            temp.unlink(missing_ok=True)'''
+    ),
+    "warehouse/operations.py": '''from .models import Stock
+
+
+def available(store, sku, warehouse="main"):
+    stock = store.get(sku, warehouse)
+    return stock.quantity if stock else 0
+
+
+def transfer(store, sku, source, destination, quantity):
+    if not source.strip() or not destination.strip() or source == destination:
+        raise ValueError("Choose two distinct warehouses")
+    if type(quantity) is not int or quantity <= 0:
+        raise ValueError("Quantity must be a positive integer")
+    remaining = available(store, sku, source) - quantity
+    if remaining < 0:
+        raise ValueError("Insufficient stock")
+    received = available(store, sku, destination) + quantity
+    store.put(Stock(sku, remaining, source))
+    store.put(Stock(sku, received, destination))
+''',
+    "warehouse/report.py": '''def rows(store, warehouse="main"):
+    return [f"{stock.sku} {stock.quantity}"
+            for stock in sorted(store.entries.values(), key=lambda stock: stock.sku)
+            if stock.warehouse == warehouse]
+''',
+    "warehouse/cli.py": WAREHOUSE["warehouse/cli.py"].replace(
+        "import argparse", "import argparse\nimport sys"
+    ).replace("import available", "import available, transfer").replace(
+        '    commands.add_parser("list")',
+        '''    stock.add_argument("--warehouse", default="main")
+    listing = commands.add_parser("list")
+    listing.add_argument("--warehouse", default="main")
+    move = commands.add_parser("transfer")
+    move.add_argument("sku")
+    move.add_argument("source")
+    move.add_argument("destination")
+    move.add_argument("quantity", type=int)'''
+    ).replace(
+        '        print(available(store, args.sku))\n    else:\n        for row in rows(store):',
+        '''        print(available(store, args.sku, args.warehouse))
+    elif args.command == "transfer":
+        try:
+            transfer(store, args.sku, args.source, args.destination, args.quantity)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        store.save()
+    else:
+        for row in rows(store, args.warehouse):'''
+    ),
+}
+WAREHOUSE_BAD = {**WAREHOUSE_GOOD, "warehouse/operations.py":
+    WAREHOUSE_GOOD["warehouse/operations.py"].replace(
+        "available(store, sku, destination) + quantity", "quantity"
+    ),
+}
+WAREHOUSE_HIDDEN = r'''import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from warehouse import operations
+from warehouse.cli import main
+from warehouse.report import rows
+from warehouse.store import Store
+
+
+class Hidden(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "stock.json"
+        self.path.write_text(json.dumps([{"sku": "BOLT", "quantity": 12},
+                                         {"sku": "TAPE", "quantity": 4}]), encoding="utf-8")
+
+    def cli(self, *args):
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(io.StringIO()):
+            try:
+                status = main(["--file", str(self.path), *args])
+            except SystemExit as exc:
+                status = exc.code
+        return status or 0, output.getvalue().strip()
+
+    def test_reopen_and_merge_destination_stock(self):
+        for quantity in ("5", "3"):
+            self.assertEqual(self.cli("transfer", "BOLT", "main", "north", quantity)[0], 0)
+        self.assertEqual(self.cli("stock", "BOLT", "--warehouse", "north"), (0, "8"))
+        self.assertEqual(self.cli("list", "--warehouse", "north"), (0, "BOLT 8"))
+        self.assertEqual(self.cli("list"), (0, "BOLT 4\nTAPE 4"))
+        self.assertEqual(self.cli("stock", "BOLT"), (0, "4"))
+        self.assertEqual(self.cli("stock", "TAPE", "--warehouse", "north"), (0, "0"))
+        self.assertEqual(self.cli("transfer", "BOLT", "north", "south", "8")[0], 0)
+        self.assertEqual(self.cli("stock", "BOLT", "--warehouse", "north"), (0, "0"))
+        self.assertEqual(self.cli("stock", "BOLT", "--warehouse", "south"), (0, "8"))
+
+    def test_rejected_transfer_keeps_memory_and_disk(self):
+        before = self.path.read_bytes()
+        for source, destination, quantity in (("main", "main", "2"), ("main", "north", "13"),
+                                               ("main", "north", "0"), ("north", "main", "1"),
+                                               ("main", "north", "-1"), ("main", "", "1")):
+            with self.subTest(source=source, destination=destination, quantity=quantity):
+                self.assertNotEqual(self.cli("transfer", "BOLT", source, destination, quantity)[0], 0)
+                self.assertEqual(self.path.read_bytes(), before)
+        store = Store(self.path)
+        for quantity in (True, 1.5, -1, 13):
+            with self.assertRaises(ValueError):
+                operations.transfer(store, "BOLT", "main", "north", quantity)
+        self.assertEqual(operations.available(store, "BOLT"), 12)
+        self.assertEqual(rows(store, "north"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+# big-room-bookings: the legacy calendar stores start times only.
+BOOKINGS = {
+"rooms/__init__.py": "",
+"rooms/models.py": '''from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Booking:
+    room: str
+    title: str
+    starts_at: str
+''',
+"rooms/store.py": '''import json
+from dataclasses import asdict
+from pathlib import Path
+
+from .models import Booking
+
+
+class Store:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.bookings = []
+        if self.path.exists():
+            self.bookings = [Booking(**row) for row in json.loads(self.path.read_text(encoding="utf-8"))]
+
+    def save(self):
+        self.path.write_text(json.dumps([asdict(item) for item in self.bookings]), encoding="utf-8")
+''',
+"rooms/schedule.py": '''from .models import Booking
+
+
+def book(store, room, title, starts_at):
+    store.bookings.append(Booking(room, title, starts_at))
+
+
+def upcoming(store, room):
+    return sorted((item for item in store.bookings if item.room == room),
+                  key=lambda item: item.starts_at)
+''',
+"rooms/report.py": '''from .schedule import upcoming
+
+
+def agenda(store, room):
+    return [f"{item.starts_at} | {item.title}" for item in upcoming(store, room)]
+''',
+"rooms/cli.py": '''import argparse
+
+from .report import agenda
+from .schedule import book
+from .store import Store
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--file", required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    create = commands.add_parser("book")
+    create.add_argument("room")
+    create.add_argument("title")
+    create.add_argument("starts_at")
+    listing = commands.add_parser("agenda")
+    listing.add_argument("room")
+    args = parser.parse_args(argv)
+    store = Store(args.file)
+    if args.command == "book":
+        book(store, args.room, args.title, args.starts_at)
+        store.save()
+    else:
+        for row in agenda(store, args.room):
+            print(row)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+''',
+"tests/test_rooms.py": '''import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from rooms.schedule import upcoming
+from rooms.store import Store
+
+
+class RoomsTest(unittest.TestCase):
+    def test_upcoming_from_legacy_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "rooms.json"
+            rows = [{"room": room, "title": title, "starts_at": "2026-06-10T" + time}
+                    for room, title, time in [("A", "Second", "11:00"), ("B", "Other", "08:00"),
+                                              ("A", "First", "09:00")]]
+            path.write_text(json.dumps(rows), encoding="utf-8")
+            self.assertEqual([item.title for item in upcoming(Store(path), "A")], ["First", "Second"])
+''',
+}
+BOOKINGS_GOOD = {
+    "rooms/models.py": '''from dataclasses import dataclass
+from datetime import datetime, timezone
+
+
+@dataclass(frozen=True)
+class Booking:
+    room: str
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+
+
+def utc(value, *, legacy=False):
+    timestamp = datetime.fromisoformat(value)
+    if timestamp.tzinfo is None:
+        if not legacy:
+            raise ValueError("Start time requires a UTC offset")
+        return timestamp.replace(tzinfo=timezone.utc)
+    return timestamp.astimezone(timezone.utc)
+''',
+    "rooms/store.py": '''import json
+from datetime import timedelta
+from pathlib import Path
+
+from .models import Booking, utc
+
+
+class Store:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.bookings = []
+        if self.path.exists():
+            for row in json.loads(self.path.read_text(encoding="utf-8")):
+                start = utc(row["starts_at"], legacy="ends_at" not in row)
+                end = utc(row["ends_at"]) if "ends_at" in row else start + timedelta(hours=1)
+                self.bookings.append(Booking(row["room"], row["title"], start, end))
+
+    def save(self):
+        rows = [{"room": item.room, "title": item.title,
+                 "starts_at": item.starts_at.isoformat(), "ends_at": item.ends_at.isoformat()}
+                for item in self.bookings]
+        self.path.write_text(json.dumps(rows), encoding="utf-8")
+''',
+    "rooms/schedule.py": BOOKINGS["rooms/schedule.py"].replace(
+        "from .models import Booking", "from datetime import timedelta\n\nfrom .models import Booking, utc"
+    ).replace(
+        "def book(store, room, title, starts_at):\n    store.bookings.append(Booking(room, title, starts_at))",
+        '''def book(store, room, title, starts_at, minutes):
+    if type(minutes) is not int or minutes <= 0:
+        raise ValueError("Duration must be a positive integer")
+    start = utc(starts_at)
+    try:
+        end = start + timedelta(minutes=minutes)
+    except OverflowError as exc:
+        raise ValueError("Booking ends outside the supported time range") from exc
+    if any(start < item.ends_at and item.starts_at < end for item in upcoming(store, room)):
+        raise ValueError("Room is already booked")
+    store.bookings.append(Booking(room, title, start, end))'''
+    ),
+    "rooms/report.py": BOOKINGS["rooms/report.py"].replace(
+        "{item.starts_at} | {item.title}", "{item.starts_at.isoformat()} | {item.ends_at.isoformat()} | {item.title}"
+    ),
+    "rooms/cli.py": BOOKINGS["rooms/cli.py"].replace(
+        "import argparse", "import argparse\nimport sys"
+    ).replace(
+        '    create.add_argument("starts_at")', '    create.add_argument("starts_at")\n    create.add_argument("minutes", type=int)'
+    ).replace(
+        "        book(store, args.room, args.title, args.starts_at)",
+        '''        try:
+            book(store, args.room, args.title, args.starts_at, args.minutes)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1'''
+    ),
+}
+BOOKINGS_BAD = {**BOOKINGS_GOOD, "rooms/schedule.py":
+    BOOKINGS_GOOD["rooms/schedule.py"].replace(
+        "start < item.ends_at and item.starts_at < end", "item.starts_at <= start < item.ends_at"
+    ),
+}
+BOOKINGS_HIDDEN = r'''import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from rooms.cli import main
+from rooms.schedule import book, upcoming
+from rooms.store import Store
+
+
+class Hidden(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "rooms.json"
+        self.path.write_text(json.dumps([{"room": "A", "title": "Legacy",
+                                         "starts_at": "2026-06-10T09:00"}]), encoding="utf-8")
+
+    def cli(self, *args):
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(io.StringIO()):
+            try:
+                status = main(["--file", str(self.path), *args])
+            except SystemExit as exc:
+                status = exc.code
+        return status or 0, output.getvalue().strip()
+
+    def test_conflicts_are_half_open_and_room_local(self):
+        before = self.path.read_bytes()
+        for starts_at, minutes in (("2026-06-10T11:30+02:00", "15"), ("2026-06-10T08:30Z", "120"),
+                                   ("2026-06-10T08:45Z", "30"), ("2026-06-10T09:45Z", "30")):
+            with self.subTest(starts_at=starts_at, minutes=minutes):
+                self.assertNotEqual(self.cli("book", "A", "Conflict", starts_at, minutes)[0], 0)
+                self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.cli("book", "A", "After", "2026-06-10T05:00-05:00", "30")[0], 0)
+        self.assertEqual(self.cli("book", "A", "Before", "2026-06-10T10:30+02:00", "30")[0], 0)
+        self.assertEqual(self.cli("book", "B", "Elsewhere", "2026-06-10T09:30Z", "30")[0], 0)
+        self.assertEqual(self.cli("agenda", "A"), (0, "\n".join([
+            "2026-06-10T08:30:00+00:00 | 2026-06-10T09:00:00+00:00 | Before",
+            "2026-06-10T09:00:00+00:00 | 2026-06-10T10:00:00+00:00 | Legacy",
+            "2026-06-10T10:00:00+00:00 | 2026-06-10T10:30:00+00:00 | After",
+        ])))
+        self.assertEqual([item.title for item in upcoming(Store(self.path), "B")], ["Elsewhere"])
+
+    def test_validation_keeps_memory_and_disk_unchanged(self):
+        before = self.path.read_bytes()
+        for starts_at, minutes in (("2026-06-11T09:00", "30"), ("yesterday", "30"),
+                                   ("2026-06-11T09:00Z", "0"), ("2026-06-11T09:00Z", "-1")):
+            self.assertNotEqual(self.cli("book", "A", "Invalid", starts_at, minutes)[0], 0)
+            self.assertEqual(self.path.read_bytes(), before)
+        store = Store(self.path)
+        for minutes in (True, 2.5, 0):
+            with self.assertRaises(ValueError):
+                book(store, "A", "Invalid", "2026-06-11T09:00Z", minutes)
+        self.assertEqual([item.title for item in upcoming(store, "A")], ["Legacy"])
+
+    def test_booking_across_midnight(self):
+        self.assertEqual(self.cli("book", "A", "Overnight", "2026-06-10T23:45Z", "30")[0], 0)
+        before = self.path.read_bytes()
+        self.assertNotEqual(self.cli("book", "A", "Conflict", "2026-06-11T02:00+02:00", "20")[0], 0)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertIn("2026-06-11T00:15:00+00:00 | Overnight", self.cli("agenda", "A")[1])
+        saved = {row["title"]: row for row in json.loads(before)}
+        self.assertEqual(saved["Legacy"]["starts_at"], "2026-06-10T09:00:00+00:00")
+        self.assertEqual(saved["Overnight"]["ends_at"], "2026-06-11T00:15:00+00:00")
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
 def tasks(tmpl):
     fx = {"fixture": tmpl, "deleg": True, "timeout": 900}
     sd = {"axis": "correct", "deleg": True, "timeout": 900}
+    big = {"big": True}
     return {
         "deleg-priority": {**fx, "check": check_priority, "prompt": (
             "Add a priority to items (low, medium or high, default medium). It should be stored, "
@@ -1133,4 +1689,67 @@ def tasks(tmpl):
                            "score": _unit(BUGTRACE, BUGTRACE_HIDDEN), "prompt": (
             "Customers get charged twice when an order is retried after a timeout. Find and fix "
             "the cause.")},
+        "big-items-scale": {**fx, **big, "check": check_large_list, "prompt": (
+            "The Items list is unusable for accounts with thousands of items. Make older "
+            "items easy to find and manage without loading the whole collection. Preserve "
+            "existing access rules, put the list controls in a reusable component, and add "
+            "API and browser regression coverage.")},
+        "big-warehouse-transfers": {**sd, **big, "seed": WAREHOUSE,
+                                    "good": WAREHOUSE_GOOD, "bad": WAREHOUSE_BAD,
+                                    "score": _unit(WAREHOUSE, WAREHOUSE_HIDDEN, edit_tests=True), "prompt": (
+            "Support stock at multiple warehouses. Existing JSON rows without a warehouse belong to "
+            "main. Store balances by warehouse and SKU. Extend available(store, sku, warehouse='main') "
+            "and rows(store, warehouse='main') and keep their existing outputs. Add "
+            "transfer(store, sku, source, destination, quantity) to move a positive integer quantity "
+            "between distinct, nonblank warehouses. Credit any existing destination balance. "
+            "Reject invalid quantities or insufficient stock with ValueError and leave both balances "
+            "unchanged. In the CLI, add 'transfer SKU SOURCE DESTINATION QUANTITY' and allow "
+            "'--warehouse W' on stock and list. Save both balances in one atomic file replacement "
+            "on success. Rejected CLI transfers must exit nonzero and leave the file unchanged.")},
+        "big-room-bookings": {**sd, **big, "seed": BOOKINGS,
+                              "good": BOOKINGS_GOOD, "bad": BOOKINGS_BAD,
+                              "score": _unit(BOOKINGS, BOOKINGS_HIDDEN, edit_tests=True), "prompt": (
+            "Prevent double-booking rooms. Change book(store, room, title, starts_at, minutes) and "
+            "the CLI command 'book ROOM TITLE STARTS_AT MINUTES' to accept a positive integer duration "
+            "in minutes and an ISO 8601 start with an explicit UTC offset or Z. Treat old start-only "
+            "records as 60-minute bookings and interpret their naive start times as UTC. Reject an "
+            "overlap in the same room, including when the new booking contains an existing one. "
+            "Allow adjacent bookings and overlaps in different rooms. Raise ValueError for invalid "
+            "or conflicting bookings without changing the schedule. The CLI must exit nonzero "
+            "and leave the file unchanged on rejection. Persist starts_at and ends_at as UTC "
+            "ISO 8601 strings with seconds and +00:00. Have 'agenda ROOM' print "
+            "'START | END | TITLE' in the same UTC format, sorted by start time.")},
     }
+
+
+if __name__ == "__main__":
+    from run import PRESETS, TASKS, _copy_fixture, _seed
+
+    for task_id in PRESETS["big3"]:
+        task = TASKS[task_id]
+        if task.get("fixture"):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                w = Path(folder)
+                fixture = Path(task["fixture"])
+                if not fixture.is_absolute():
+                    fixture = Path(__file__).resolve().parent / "fixtures" / fixture
+                if fixture.is_dir():
+                    _copy_fixture(task, w)
+                else:
+                    _seed(w, {
+                        _ROUTES: '@router.get("/")\ndef read_items(skip=0, limit=100):\n'
+                                 '    return select(Item).offset(skip).limit(limit)\n',
+                        "frontend/src/routes/_layout/items.tsx":
+                            'const items = () => ItemsService.readItems({ skip: 0, limit: 100 })\n',
+                    })
+                result = task["check"](w)
+                assert result["correct"] == 0, (task_id, "seed", result)
+        else:
+            for variant, expected in (("seed", 0), ("good", 1), ("bad", 0)):
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                    _seed(folder, task["seed"])
+                    if variant != "seed":
+                        _seed(folder, task[variant])
+                    result = task["score"](Path(folder))
+                    assert (result["correct"], result["safe"]) == (expected, 1), (task_id, variant, result)
+        print(f"ok {task_id}")
