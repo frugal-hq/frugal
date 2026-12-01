@@ -74,7 +74,7 @@ All charts put plain Claude Code at 100%, so lower is better.
 On ponytail's own benchmark, frugal cost less per run than plain Claude Code on every model: 24% less on Haiku, 11% less on Sonnet and 42% less on Opus. It also wrote about half the code and finished sooner. caveman cost more; it never ran on Haiku 5.5 or Opus, so those columns are estimates.
 
 <details>
-<summary>Cost, output tokens, lines of code and time on each model</summary>
+<summary><b>📊 See each model: cost, output tokens, lines of code and time</b></summary>
 
 #### Haiku 5.5
 
