@@ -2,7 +2,7 @@
 <title id="t">Cost per task on 10 larger tasks, ponytail = 100</title>
 <desc id="d">Cost per task on 10 larger tasks with ponytail 5.3.3 at 100, lower is cheaper. Haiku 5.5: frugal 95.3. Sonnet 5.5: frugal 101.5. Opus 5.5: frugal with other accounts 53.2, main account cost. Haiku 5.5: frugal 40/40, ponytail 36/40. Sonnet 5.5: frugal 20/20, ponytail 17/20. Opus 5.5: frugal 20/20, ponytail 19/20.</desc>
 <style>
-svg { --ink: #f0f6fc; --muted: #9198a1; --rule: #3d444d; --accent: #c28422; --s1: #6e7681; --s2: #484f58;
+svg { --ink: #1f2328; --muted: #59636e; --rule: #d1d9e0; --accent: #a86a12; --s1: #8c959f; --s2: #c9d1d9;
   --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
 text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
 .title { font-size: 17px; font-weight: 600; }
@@ -15,8 +15,8 @@ text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: 
 <text class="title" x="16" y="28">Cost per task on 10 larger tasks, ponytail = 100</text>
 <text class="sub" x="16" y="48">Lower is cheaper. ponytail's harness, deleg10, 2026-11-29 and 30. Opus cost is the main account's.</text>
 <rect class="b1" x="16" y="66" width="12" height="12" rx="2"/><text x="34" y="77">ponytail 5.3.3</text>
-<rect class="b2" x="148.0" y="66" width="12" height="12" rx="2"/><text x="166.0" y="77">frugal 0.33.0</text>
-<rect class="b3" x="273.0" y="66" width="12" height="12" rx="2"/><text x="291.0" y="77">frugal 0.33.0 + other accounts</text>
+<rect class="b2" x="148.0" y="66" width="12" height="12" rx="2"/><text x="166.0" y="77">frugal 1.0.0</text>
+<rect class="b3" x="273.0" y="66" width="12" height="12" rx="2"/><text x="291.0" y="77">frugal 1.0.0 + other accounts</text>
 <line class="grid" x1="56" x2="704" y1="330.0" y2="330.0"/><text class="tick end" x="48" y="334.0">0</text>
 <line class="grid" x1="56" x2="704" y1="286.0" y2="286.0"/><text class="tick end" x="48" y="290.0">25</text>
 <line class="grid" x1="56" x2="704" y1="242.0" y2="242.0"/><text class="tick end" x="48" y="246.0">50</text>

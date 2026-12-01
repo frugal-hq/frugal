@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 590" width="720" height="590" role="img" aria-labelledby="t d">
 <title id="t">Delegation cost on 10 larger tasks</title>
-<desc id="d">Delegation cost on 10 larger tasks, lower is cheaper. Opus 5.5 with other accounts: main account cost, ponytail 5.3.3 = 100: Delegate reads and designs (0.33.0) 53.2; One edit job up front (earlier build) 88.2; Test runs left to the model 97.9; Hook sends test runs out 97.5; Hook denies the 2nd edit here 103.7. Claude subagents on the same account, earlier build: no subagents = 100: Haiku 4.5 129; Sonnet 5.5 122.1; Opus 5.5 114.</desc>
+<desc id="d">Delegation cost on 10 larger tasks, lower is cheaper. Opus 5.5 with other accounts: main account cost, ponytail 5.3.3 = 100: Delegate reads and designs (1.0.0) 53.2; One edit job up front (earlier build) 88.2; Test runs left to the model 97.9; Hook sends test runs out 97.5; Hook denies the 2nd edit here 103.7. Claude subagents on the same account, earlier build: no subagents = 100: Haiku 4.5 129; Sonnet 5.5 122.1; Opus 5.5 114.</desc>
 <style>
-svg { --ink: #f0f6fc; --muted: #9198a1; --rule: #3d444d; --accent: #c28422; --s1: #6e7681; --s2: #484f58;
+svg { --ink: #1f2328; --muted: #59636e; --rule: #d1d9e0; --accent: #a86a12; --s1: #8c959f; --s2: #c9d1d9;
   --font-body: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
 text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink); font-size: 13px; }
 .title { font-size: 17px; font-weight: 600; }
@@ -19,7 +19,7 @@ text { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: 
 <line class="grid" x1="410.0" x2="410.0" y1="96" y2="316"/><text class="tick mid" x="410.0" y="332">50</text>
 <line class="ref" x1="550.0" x2="550.0" y1="96" y2="316"/><text class="tick mid" x="550.0" y="332">100</text>
 <line class="grid" x1="690.0" x2="690.0" y1="96" y2="316"/><text class="tick mid" x="690.0" y="332">150</text>
-<text x="16" y="111">Delegate reads and designs (0.33.0)</text><text class="note" x="16" y="127">20 runs: 18 edit jobs on Sonnet</text><rect class="b2" x="270" y="100" width="149.0" height="20" rx="2"/><text x="425.0" y="115">53.2</text>
+<text x="16" y="111">Delegate reads and designs (1.0.0)</text><text class="note" x="16" y="127">20 runs: 18 edit jobs on Sonnet</text><rect class="b2" x="270" y="100" width="149.0" height="20" rx="2"/><text x="425.0" y="115">53.2</text>
 <text x="16" y="155">One edit job up front (earlier build)</text><text class="note" x="16" y="171">40 runs: 13 edit jobs, 15 test runs</text><rect class="b3" x="270" y="144" width="247.0" height="20" rx="2"/><text x="523.0" y="159">88.2</text>
 <text x="16" y="199">Test runs left to the model</text><text class="note" x="16" y="215">20 runs: 6 edit jobs, 9 test runs</text><rect class="b3" x="270" y="188" width="274.1" height="20" rx="2"/><text x="550.1" y="203">97.9</text>
 <text x="16" y="243">Hook sends test runs out</text><text class="note" x="16" y="259">20 runs, same batch as ponytail</text><rect class="b3" x="270" y="232" width="273.0" height="20" rx="2"/><text x="549.0" y="247">97.5</text>
