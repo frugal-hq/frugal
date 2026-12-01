@@ -5,13 +5,13 @@ One file, stdlib only, four roles:
   server.py hook-prompt     UserPromptSubmit hook: the delegation rule, then a one-line reminder
   server.py hook-pretool    PreToolUse hook: sends long explorations (shell reads too), long edit runs and subagents to delegate
   server.py hook-stop       Stop hook (Claude Desktop only): a side agent reads the session and may wake Claude with a heads-up
-  server.py list | add <claude|codex|grok> <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <day|week|month|quarter|year>] [--paid] | limit <id> <usd> <period> | limit <id> off | providers | training [off|all|some <id>...] | opencode-training <on|off> | remove <id> | login <id> | status <id> | login-command <id> | ranking | selftest
+  server.py list | plan <id> <free|basic|paid|auto> | add <claude|codex|grok> <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <day|week|month|quarter|year>] [--paid] | limit <id> <usd> <period> | limit <id> off | providers | training [off|all|some <id>...] | opencode-training <on|off> | remove <id> | login <id> | status <id> | login-command <id> | ranking | selftest
   server.py hook-gate       PreToolUse: wait for a free shell slot and RAM under the performance mode (no accounts required)
   server.py perf status | set <mode> | profile | reap [--kill]
 With no ready account, or FRUGAL_NO_ACCOUNTS set, delegate stays off and subagents run only from Opus or Fable, on Sonnet or Haiku.
 Performance modes are separate: they apply with no accounts, from ~/.frugal/performance.json (missing means balanced).
 """
-import concurrent.futures, contextlib, datetime, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, tomllib, traceback, urllib.request
+import base64, concurrent.futures, contextlib, datetime, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, tomllib, traceback, urllib.request
 from pathlib import Path
 
 import perf
@@ -547,7 +547,9 @@ def fit(effort, efforts):
 
 def choose(a, kind, level=None, effort=None):
     rule = RULES[a["kind"]]
-    model, base = rule["levels"][level if level in LEVELS else DEFAULT_LEVEL.get(kind, "light")]
+    level = level if level in LEVELS else DEFAULT_LEVEL.get(kind, "light")
+    level = min(level, PLAN_TOP[tier(a)], key=LEVELS.index)  # a plan never runs above its top level
+    model, base = rule["levels"][level]
     # A Codex model the login does not list falls back to the one in its config.toml.
     if a["kind"] == "codex":
         models = codex_models(a) or a.get("models") or []
@@ -555,8 +557,6 @@ def choose(a, kind, level=None, effort=None):
                     key=lambda slug: tuple(map(int, slug.split("-")[1].split("."))), default=None)
     if a["kind"] == "antigravity":
         tiers = [model.removeprefix("flash-")] + (["high"] if model == "xhigh" else [])
-        if not a.get("paid") and tiers[0] in ("high", "xhigh"):  # free plan: failed 30/54 edits on high, 16 on the quota
-            model, tiers = "medium", ["medium"]
         pick = lambda name: next((m for t in tiers for m in agy_models(a) if re.fullmatch(rf"gemini-[\d.]+-{name}-{t}", m)), None)
         model = pick("flash" if model.startswith("flash") else "(?!flash)[a-z]+") or (pick("(?!flash)[a-z]+") if model.startswith("flash") else None)
     if agent(a["kind"]) == "opencode":
@@ -618,16 +618,51 @@ def ranked(accounts, data, kind=None):
     return out
 
 
-def free_agy(a):
-    return a["kind"] == "antigravity" and not a.get("paid")
+# Top level each plan runs. Free Antigravity failed 30/54 edits on high, 16 on the quota.
+PLAN_TOP = {"free": "standard", "basic": "heavy", "paid": "max"}
+CLAUDE_PLANS = {"pro": "basic", "max": "paid", "team": "paid", "enterprise": "paid"}
+CODEX_PLANS = {"free": "free", "plus": "basic", "pro": "paid", "team": "paid", "business": "paid", "enterprise": "paid", "edu": "paid"}
+PLAN_HOME = HOME
+TIERS = {}
+
+
+def tier(a):
+    """free, basic or paid: a["plan"] if set, else read from the login (Claude, Codex), --paid (Antigravity, api) or the model (OpenCode)."""
+    if a.get("plan") in PLAN_TOP:
+        return a["plan"]
+    kind = a["kind"]
+    if kind == "antigravity" or kind == "api" and a.get("provider") == "google":  # other api keys bill per token: paid
+        return "paid" if a.get("paid") else "free"
+    if kind == "opencode":
+        m = (a.get("model") or "").lower()
+        return "free" if m.endswith(("-free", ":free")) or m.startswith("opencode/") and any(t in m for t in TRAINING_MODELS) else "paid"
+    if kind not in ("claude", "codex"):
+        return "paid"
+    if a["id"] not in TIERS:
+        try:  # an unreadable login never blocks an account
+            if kind == "claude":
+                sub = json.loads((Path(a.get("config_dir") or PLAN_HOME / ".claude") / ".credentials.json").read_text(encoding="utf-8")).get("claudeAiOauth", {}).get("subscriptionType")
+                TIERS[a["id"]] = CLAUDE_PLANS.get(sub, "free" if sub in (None, "free") else "paid")
+            else:
+                body = json.loads((Path(a.get("home") or PLAN_HOME / ".codex") / "auth.json").read_text(encoding="utf-8"))["tokens"]["id_token"].split(".")[1]
+                claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+                TIERS[a["id"]] = CODEX_PLANS.get(claims["https://api.openai.com/auth"]["chatgpt_plan_type"], "paid")
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            TIERS[a["id"]] = "paid"
+    return TIERS[a["id"]]
+
+
+def too_light(a, level):
+    return level in LEVELS and LEVELS.index(level) > LEVELS.index(PLAN_TOP[tier(a)])
 
 
 def order(accounts, busy, level=None, data=None, kind=None):
     day = today()
     rank = {a["id"]: i for i, a in enumerate(ranked(accounts, data or {}, kind))}
     pool = ready(accounts)
+    pool = [a for a in pool if not too_light(a, level)]
     if level in ("heavy", "max"):
-        pool = [a for a in pool if a["kind"] in STRONG and not free_agy(a)]
+        pool = [a for a in pool if a["kind"] in STRONG]
     # jobs.jsonl to 2026-11-29: free OpenCode models finished 56% of edits and 47% of runs (Claude, Codex, Grok 80-100%), but 62% of searches.
     # An account under 60% on 10+ jobs of this kind sits out while another can take it; the 30-day window lets it back.
     per = job_stats(kind) if kind else {}
@@ -706,7 +741,7 @@ def why_none(data, servers, level, now=None):
         state = ("off" if not a.get("enabled", True) else "logged out" if a.get("needs_login")
                  else f"{'benched for errors' if a.get('bench_reason') == 'errors' else 'config file unreadable' if a.get('bench_reason') == 'config' else 'at its limit'} until {time.strftime('%H:%M', time.localtime(a['exhausted_until']))}" if a.get("exhausted_until", 0) > now
                  else "over its spend limit" if over_limit(a) else "blocked" if blocked(a, data) else "too light for heavy work" if level in ("heavy", "max") and a["kind"] not in STRONG
-                 else "free Antigravity plan is too light for heavy work" if level in ("heavy", "max") and free_agy(a) else "")
+                 else f"{tier(a)} plan is too light for {level} work" if too_light(a, level) else "")
         if state:
             states.append(f"{name(a['id'])} {state}")
     return "; ".join(rules + (states or ["no account of those kinds"] if rules else states))
@@ -1875,6 +1910,7 @@ def cli(args):
                     else f", ${spent(a):.2f} this month") if a["kind"] == "api" else "")
                 + ((", benched for errors" if a.get("bench_reason") == "errors" else ", config file unreadable" if a.get("bench_reason") == "config" else ", at its limit") if a.get("exhausted_until", 0) > time.time() else "")
                 + (f", blocked: {training_message(a)}" if blocked(a, data) else "")
+                + (f", {a['plan']} plan" if a.get("plan") in PLAN_TOP else "")
                 + (f", logged out (run: login {a['id']})" if a.get("needs_login") else "") if a.get("kind") in RULES
                 else f"{a['id']} (unsupported kind {a.get('kind')}: remove it)" for a in data["accounts"]]
         return "\n".join(rows) or "No secondary accounts. Add one with: add claude <id> | add codex <id> | add grok <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <period>] [--paid]"
@@ -1899,6 +1935,17 @@ def cli(args):
             a["spend_limit"], a["spend_period"] = spend_limit(args[2], args[3]), args[3]
         save(data)
         return f"{a['id']}: ${a['spend_limit']:.2f} per {a['spend_period']}." if "spend_limit" in a else f"{a['id']}: no spend limit."
+    if args[0] == "plan" and len(args) == 3 and args[2] in (*PLAN_TOP, "auto"):
+        a = next((a for a in data["accounts"] if a["id"] == args[1]), None)
+        if not a:
+            raise SystemExit(f"No account {args[1]}.")
+        if args[2] == "auto":
+            a.pop("plan", None)
+        else:
+            a["plan"] = args[2]
+        save(data)
+        TIERS.pop(a["id"], None)
+        return f"{a['id']}: {tier(a)} plan" + (" (detected)." if args[2] == "auto" else ".")
     if args == ["ranking"]:  # Frugal Deck's order panel
         stats, mode = job_stats(), "custom" if data.get("order_mode") == "custom" else "recommended"
         return json.dumps([{"id": a["id"], "kind": a["kind"], "tries": t, "ok": k, "rate": round((k + 1) / (t + 2), 2), "mode": mode}
@@ -2006,6 +2053,41 @@ def cli(args):
 
 def selftest():
     perf.selftest()
+    globals()["PLAN_HOME"] = Path(tempfile.gettempdir()) / "frugal-selftest-no-home"  # no login to read: tier() is paid unless a test sets a plan
+    TIERS.clear()
+    with tempfile.TemporaryDirectory() as td:
+        def login(kind, sub, aid):
+            d = Path(td) / aid
+            d.mkdir()
+            if kind == "claude":
+                (d / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"subscriptionType": sub} if sub else {}}), encoding="utf-8")
+                return {"id": aid, "kind": "claude", "config_dir": str(d)}
+            enc = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip("=")
+            (d / "auth.json").write_text(json.dumps({"tokens": {"id_token": f"{enc({'alg': 'none'})}.{enc({'https://api.openai.com/auth': {'chatgpt_plan_type': sub}})}."}}), encoding="utf-8")
+            return {"id": aid, "kind": "codex", "home": str(d)}
+        cl = {s: login("claude", s, "cl-" + s) for s in ("pro", "max", "team", "free")}
+        cx = {s: login("codex", s, "cx-" + s) for s in ("free", "plus", "pro")}
+        nocred = {"id": "cl-none", "kind": "claude", "config_dir": str(Path(td) / "missing")}
+        assert [tier(cl[s]) for s in ("pro", "max", "team", "free")] == ["basic", "paid", "paid", "free"]
+        assert tier(login("claude", None, "cl-nosub")) == "free" and tier(nocred) == "paid"
+        assert [tier(cx[s]) for s in ("free", "plus", "pro")] == ["free", "basic", "paid"] and tier({"id": "cx-none", "kind": "codex", "home": td}) == "paid"
+        assert tier({"id": "o", "kind": "opencode", "model": "opencode/glm-5.3-flash-free"}) == "free" and tier({"id": "o2", "kind": "opencode", "model": "anthropic/x"}) == "paid"
+        assert tier({"id": "g", "kind": "grok"}) == "paid" and tier({"id": "g2", "kind": "grok", "plan": "free"}) == "free" and tier({**cl["max"], "plan": "free"}) == "free"
+        assert tier({"id": "ag", "kind": "antigravity"}) == "free" and tier({"id": "ag", "kind": "antigravity", "paid": True}) == "paid"
+        pro, plus, free_c = cl["pro"], cx["plus"], cl["free"]
+        ids = lambda accs, lv: [a["id"] for a in order(accs, {}, lv)]
+        assert ids([free_c, pro, cl["max"]], "standard") == ["cl-free", "cl-pro", "cl-max"] or set(ids([free_c, pro, cl["max"]], "standard")) == {"cl-free", "cl-pro", "cl-max"}
+        assert set(ids([free_c, pro, cl["max"]], "heavy")) == {"cl-pro", "cl-max"} and ids([free_c, pro, cl["max"]], "max") == ["cl-max"]
+        assert choose(pro, "edit", "max") == ("sonnet", "high") and choose(cl["max"], "edit", "max") == ("opus", "max") and choose(free_c, "edit", "heavy") == ("sonnet", "medium")
+        saved_cm = globals()["codex_models"]
+        globals()["codex_models"] = lambda a=None: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"]
+        try:
+            assert choose(plus, "edit", "max") == ("gpt-6.2-sol", "high") and choose(cx["pro"], "edit", "max") == ("gpt-6.2-astra", "xhigh")
+        finally:
+            globals()["codex_models"] = saved_cm
+        data0 = {"accounts": [free_c, pro, cl["max"], {"id": "oc", "kind": "opencode", "model": "p/m"}]}
+        assert why_none(data0, {}, "max") == "cl-free free plan is too light for max work; cl-pro basic plan is too light for max work; oc too light for heavy work"
+        assert why_none(data0, {}, "heavy") == "cl-free free plan is too light for heavy work; oc too light for heavy work"
     os.environ[ONLY] = "b"
     assert [a["id"] for a in ready([{"id": "a", "kind": "claude"}, {"id": "b", "kind": "claude"}])] == ["b"]
     os.environ.pop(ONLY)
@@ -2101,7 +2183,7 @@ def selftest():
     assert argv_for(grok, "search", None, "low", (), "a.md", (), ["mcp__py__send_x"])[-4:] == ["--agent", "a.md", "--deny", "MCPTool(py__send_x)"]
     assert AUTH.search("Error: Not signed in. To authenticate")
     oc = {"id": "o", "kind": "opencode", "model": "opencode/glm-5.3-flash-free", "data_dir": "/d"}
-    assert choose(oc, "search", "max") == ("opencode/glm-5.3-flash-free", "high") and account_env(oc) == {"XDG_DATA_HOME": "/d"}
+    assert choose({**oc, "plan": "paid"}, "search", "max") == ("opencode/glm-5.3-flash-free", "high") and choose(oc, "search", "max") == ("opencode/glm-5.3-flash-free", "medium") and account_env(oc) == {"XDG_DATA_HOME": "/d"}
     assert argv_for(oc, "search", *choose(oc, "search"))[-6:] == ["medium", "--agent", "plan", "--auto", "--format", "json"] and "build" in argv_for(oc, "edit", "m", "low")
     pickle = {"kind": "opencode", "model": "opencode/big-pickle"}
     assert blocked(pickle, {}) and not blocked(pickle, {"training": "all"}) and not blocked(oc, {}) and not may_train(oc)
@@ -2179,11 +2261,11 @@ def selftest():
             assert [choose(agp, "edit", lv) for lv in LEVELS] == [("gemini-3.8-flash-low", None), ("gemini-3.8-flash-medium", None),
                                                                  ("gemini-4-hydrogen-high", None), ("gemini-4-hydrogen-xhigh", None)]
             assert calls == [(["agy.cmd", "models"], home)]  # cached once per process
-            assert [choose(ag, "edit", lv)[0] for lv in LEVELS] == ["gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-medium"]  # free: capped at medium
+            assert [choose(ag, "edit", lv)[0] for lv in LEVELS] == ["gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-medium", "gemini-3.8-flash-medium"]  # free: clamped to standard
             g["AGY_MODELS"] = {"ag": ["gemini-4-hydrogen-high", "gemini-3.8-flash-low"]}
             assert choose(agp, "edit", "max") == ("gemini-4-hydrogen-high", None)
             g["AGY_MODELS"] = {"ag": ["gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium"]}
-            assert [choose(ag, "edit", lv)[0] for lv in LEVELS[:2]] == ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium"]
+            assert [choose(ag, "edit", lv)[0] for lv in LEVELS] == ["gemini-4-hydrogen-low"] + ["gemini-4-hydrogen-medium"] * 3
             fa, pa = {"id": "fa", "kind": "antigravity", "home": "/h"}, {"id": "pa", "kind": "antigravity", "paid": True, "home": "/h"}
             assert "fa" not in [x["id"] for x in order([fa, pa], {}, "heavy")] and "fa" in [x["id"] for x in order([fa, pa], {}, "light")]
             assert "pa" in [x["id"] for x in order([fa, pa], {}, "heavy")]
@@ -2294,7 +2376,7 @@ def selftest():
                 "kind": "api", "provider": "prov", "model": "prov/m", "data_dir": str(DIR / "api-ap"), "spend_limit": 5.0, "spend_period": "week"}
             assert "needs_login" not in ap and logged_in(ap) == (True, None) and (DIR / "api-ap" / "key").read_text(encoding="utf-8") == "sk-1\n"
             assert json.loads(cli(["login-command", "ap"])) == {"argv": None, "env": {"XDG_DATA_HOME": ap["data_dir"]}}
-            assert choose(ap, "edit", "max") == ("prov/m", "high") and argv_for(ap, "search", "prov/m", "low")[:6] == ["opencode", "run", "-m", "prov/m", "--variant", "low"]
+            assert choose(ap, "edit", "max") == ("prov/m", "high") and choose({**ap, "plan": "free"}, "edit", "max") == ("prov/m", "medium") and argv_for(ap, "search", "prov/m", "low")[:6] == ["opencode", "run", "-m", "prov/m", "--variant", "low"]
             os.environ.update(FRUGALTEST_PROV_KEY="parent", FRUGALTEST_PROV_ALT="parent2")
             env = child_env(ap)
             assert env["FRUGALTEST_PROV_KEY"] == env["FRUGALTEST_PROV_ALT"] == "sk-1" and env["XDG_DATA_HOME"] == ap["data_dir"]
