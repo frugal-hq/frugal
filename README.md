@@ -10,7 +10,7 @@
 <p align="center">A low-token working mode for Claude Code.</p>
 
 <p align="center">
-  <a href="#versions"><img src="https://img.shields.io/badge/version-1.0.0-blue" alt="Version 1.0.0"></a>
+  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.0-blue" alt="Version 1.1.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/frugal-hq/frugal" alt="License: MIT"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin"></a>
 </p>
@@ -120,22 +120,29 @@ Short one-off tasks cost 7 to 10% more with frugal: loading it adds tokens that 
 
 Other logins you own (Claude, Codex, Grok, Antigravity, OpenCode) and pay-per-token API keys can take frugal's bounded work, so your main account's limits last longer. Add them with `/frugal:accounts`, for example `add codex <id>` or `add claude <id>`.
 
-Heavy work goes to Codex, Grok, Claude or Antigravity accounts; OpenCode models and API keys take only lighter work. Accounts that may train on your data stay blocked until you allow them. [docs/ACCOUNTS.md](docs/ACCOUNTS.md) lists every command, how accounts are picked and the training settings. Needs `python` on the PATH; [Frugal Deck](https://github.com/frugal-hq/deck) shows each chat's delegated tasks.
+Heavy work goes to Codex, Grok, Claude or paid Antigravity accounts; OpenCode models and API keys take only lighter work. Each account gets only the levels its plan can carry: free plans take light and standard work, and Claude Pro or ChatGPT Plus take everything but max. Accounts that may train on your data stay blocked until you allow them. [docs/ACCOUNTS.md](docs/ACCOUNTS.md) lists every command, how accounts are picked and the training settings. Needs `python` on the PATH; [Frugal Deck](https://github.com/frugal-hq/deck) shows each chat's delegated tasks.
 
 ## Versions
 
-### 1.0.0
+### 1.1.0
 
-Larger changes on Opus go to another account, and every model starts with a map of the project.
+Delegated work lands on an account that can finish it more often, and each account gets only the work its plan can carry.
 
+- A failed delegate tries the other accounts before it hands the task back to the chat. A quick provider error, or a failure on a free or weaker account, does not use up one of the three tries.
+- Each account has a plan, free, basic or paid, read from its login or set with `plan <id> free|basic|paid|auto`. Free plans take light and standard work; basic plans (Claude Pro, ChatGPT Plus) take everything but max.
+- Antigravity gets the brief as an argument. agy 1.5.21 ignored it on stdin, so its jobs ran with no task.
+- A timed-out job's list of changed files skips dependency folders such as `node_modules` and `.pnpm-store`.
+- On ten larger tasks with Opus and every delegate on one Max account, a build with the retry and Antigravity fixes passed 20/20 and cost the main account 0.177 USD per run, against 0.184 for 1.0.0.
+
+<details>
+<summary>Older versions</summary>
+
+**1.0.0**: Larger changes on Opus go to another account, and every model starts with a map of the project.
 - The first message in a project gets the code rules and a map of the codebase, so reusing code costs no search.
 - On Opus with secondary accounts, a change across two or more files goes to a delegate, which reads the code and writes the change; the main thread reviews the diff.
 - Haiku and Sonnet work alone: subagents on the same account cost them 14 to 29% more.
 - Shorter rules, with a new `plan` module for new apps whose features are unstated.
 - On ten larger tasks frugal passed every Haiku and Opus run, and with secondary accounts Opus cost the main account 54% less than plain Claude Code.
-
-<details>
-<summary>Older versions</summary>
 
 **0.32.0**: You can now delegate work to pay-per-token API keys, with optional spending limits.
 - `add api <id> <provider> <model>` adds a key for any provider in the models.dev catalog, run through OpenCode.
