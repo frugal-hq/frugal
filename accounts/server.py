@@ -984,6 +984,9 @@ def cli_reply(agent, out, err, job):
 BUSY = {}
 
 
+NOISE_DIRS = {".pnpm-store", "node_modules", ".venv", "venv", "__pycache__", ".cache", "dist", "build", ".next", "target"}
+
+
 def touched(cwd):
     """Modified and untracked files of cwd's git tree, with their mtimes; {} outside one."""
     try:
@@ -992,6 +995,8 @@ def touched(cwd):
         return {}
     files = {}
     for f in filter(None, out.decode("utf-8", "replace").split("\0")):
+        if NOISE_DIRS & set(f.replace("\\", "/").split("/")):
+            continue  # dependency and cache dirs, gitignored or not
         try:
             files[f] = os.path.getmtime(os.path.join(cwd, f))
         except OSError:
@@ -2840,6 +2845,12 @@ def selftest():
         if not wr.closed:
             wr.close()
         g.update(real)
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run(["git", "init", "-q"], cwd=d, capture_output=True, stdin=subprocess.DEVNULL)
+        for f in ("a.txt", "node_modules/x/i.js", ".pnpm-store/v11/files/ab", "src/build/o.js"):
+            os.makedirs(os.path.dirname(os.path.join(d, f)), exist_ok=True)
+            open(os.path.join(d, f), "w").write("1")
+        assert set(touched(d)) == {"a.txt"}, touched(d)
     # A failed provider goes last; a timed-out try moves up to heavy: a strong account and 20 minutes.
     real = {k: g[k] for k in ("run_cli", "load", "save", "log_job", "run_check", "touched", "catalog")}
     accounts = [{"id": "o1", "kind": "opencode", "model": "opencode/glm-5.3-flash-free"}, {"id": "o2", "kind": "opencode", "model": "opencode/glm-5.3-flash-free"},
