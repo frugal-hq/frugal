@@ -41,7 +41,7 @@ The same build on Haiku and Sonnet, which do not delegate: Sonnet 5.5 on all 39 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/delegation-1.0.0-dark.svg">
-  <img src="docs/charts/delegation-1.0.0-light.svg" alt="Delegation cost on 10 larger tasks. Opus 5.5 with other accounts, main account cost with ponytail 5.3.3 at 100: the delegate reads and designs (1.0.0) 53.2, one edit job up front (earlier build) 88.2, test runs left to the model 97.9, hook sends test runs out 97.5, hook denies the second edit 103.7. Claude subagents on the same account, earlier build, with no subagents at 100: Haiku 4.5 129, Sonnet 5.5 122.1, Opus 5.5 114" width="720">
+  <img src="docs/charts/delegation-1.0.0-light.svg" alt="Delegation cost on 10 larger tasks. Opus 5.5 with other accounts, main-account cost against ponytail 5.3.3: the delegate reads and designs (1.0.0) -47%, one edit job up front (earlier build) -12%, test runs left to the model -2%, hook sends test runs out -2%, hook denies the second edit +4%. Claude subagents on the same account, earlier build, against no subagents: Haiku 4.5 +29%, Sonnet 5.5 +22%, Opus 5.5 +14%" width="720">
 </picture>
 
 ### frugal 1.0.0 against ponytail 5.3.3: larger tasks, Haiku 5.5
