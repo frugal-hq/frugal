@@ -1069,8 +1069,76 @@ def failed_try(job, a, model, code, began, reason, cause):
     job["cause"] = cause
 
 
+REVIEW_TIMEOUT = 180
+REVIEW_DIFF_MAX = 12000
+# Added where the main chat is told to review a delegated edit's diff.
+AFTER_REVIEW = ('A "Review (light...): ok" reply needs no diff re-read, spot-check at most one item; '
+                '"fix" lists issues: send them back as an edit job.')
+
+
+def diff_of(cwd, files):
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=30).stdout.decode("utf-8", "replace")
+    new = set(git("ls-files", "-o", "--exclude-standard", "-z").split("\0"))
+    out = ""
+    for f in files:  # `git diff` alone says nothing about a new file
+        out += git("diff", "--no-color", "--no-ext-diff", *(["--no-index", "--", "/dev/null", f] if f in new else ["--", f]))
+        if len(out) > REVIEW_DIFF_MAX:
+            return out[:REVIEW_DIFF_MAX] + "\n[diff truncated]"
+    return out
+
+
+def review(task, files, editor, cwd, mcp=()):
+    """One light read-only look at a finished edit; returns the lines to append to its reply. Only a cancel gets out of it."""
+    # frugal: files are those changed since the job began, so edits running in parallel in one tree show in each other's review.
+    outer, job, status, line, notice = getattr(TL, "job", None), None, "failed", "Review: skipped", ""
+    try:
+        data = load()
+        # a task on a restricted MCP server keeps to the account kinds that server allows; the review passes no servers, so it stays out
+        if any(n in data.get("claude_only_mcp", []) or n in data.get("mcp_kinds", {}) for n in mcp):
+            return line
+        diff = diff_of(cwd, files)
+        if not diff:
+            return line
+        job = {"id": os.urandom(6).hex(), "session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "cwd": cwd, "kind": "review", "level": "light",
+               "brief": f"Review: {task.strip()}".split("\n")[0][:200], "start": time.time(), "editor": editor}
+        log_job({**job, "status": "running"})
+        if (req := getattr(TL, "req", None)):
+            req.jobs.append(job)
+        TL.job = job
+        reply = brief(f"Review a finished edit. Read only: change no file.\n\nThe task was:\n{task}\n\n`git diff` of the files it touched:\n{diff}\n\n"
+                      "Reply exactly 'ok' or 'fix:' then up to 10 lines path:line issue. Only real bugs or unmet goal, no style.",
+                      "search", None, "light", None, cwd, job=job)
+        notice = "".join(re.findall(r"^frugal: secondary account .* is logged out.*\n", reply, re.M))
+        if m := re.search(r"^Done by [^\n]*\n(.*)", reply, re.M | re.S):
+            said = m[1].strip()
+            issues = [x.strip() for x in said[4:].splitlines() if x.strip()][:10] if said.lower().startswith("fix:") else []
+            if said.strip(" .'\"`*").lower() == "ok":
+                status, line = "done", f"Review (light, {job['account']}): ok"
+            elif issues:
+                status, line = "done", "\n".join([f"Review (light, {job['account']}): fix", *issues])
+        if status == "failed" and not job.get("account"):
+            status = "not delegated"
+    except Cancelled:
+        status = "cancelled"
+        raise
+    except Exception:
+        traceback.print_exc()  # the edit is done: a broken review never changes that
+    finally:
+        TL.job = outer
+        if job:
+            entry = {**job, "status": status, "end": time.time(), "result": line[:300]}
+            if status == "failed":
+                entry["cause"] = job.get("cause") or "brief"
+            else:
+                entry.pop("cause", None)
+            log_job(entry)
+    return notice + line
+
+
 def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
     job = {} if job is None else job  # filled with the account, model and cost of the last try
+    reviewing, task = job.get("kind") == "review", text  # a review gets one short try, on another account than the editor's if one is ready
     if check and kind == "run":
         return run_brief(text, check, level, effort, cwd, job)
     if (barred := [n for n in mcp if n in load().get("no_delegate_mcp", [])]):  # set per server in Frugal Deck's MCP servers
@@ -1095,7 +1163,12 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
     start = touched(cwd) if kind == "edit" else {}
     if check:
         text += f"\n\nDone when this bash command exits 0: {check}"
-    while spent < MAX_TRIES:
+
+    def reviewed(reply):
+        changed = sorted(f for f, t in touched(cwd).items() if start.get(f) != t) if kind == "edit" else []
+        return f"{reply}\n{review(task, changed, a['id'], cwd, mcp)}" if changed else reply
+
+    while spent < MAX_TRIES and not (reviewing and tried):
         with LOCK:
             data = load()
             # A heads-up note carries the session transcript, which never goes to Grok or OpenCode.
@@ -1116,7 +1189,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             if escalate and level not in ("heavy", "max") and any(x["kind"] in STRONG_KINDS for x in pool):
                 level = "heavy"
                 pool = [x for x in pool if x["kind"] in STRONG]
-            pool.sort(key=lambda x: (weak_failed and x["kind"] not in STRONG_KINDS, x["kind"] in failed_kinds))
+            pool.sort(key=lambda x: (x["id"] == job.get("editor"), weak_failed and x["kind"] not in STRONG_KINDS, x["kind"] in failed_kinds))
             a = pool[0]
             BUSY[a["id"]] = BUSY.get(a["id"], 0) + 1
         tried.append(a["id"])
@@ -1125,7 +1198,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         log_job({**job, "status": "running"})  # Frugal Deck shows who runs it, and who took over after a failed try
         began = time.time()
         prompt = (f"{text}\n\nA previous attempt failed: {failure}" if failure else text) + \
-            ("" if raw else "\n\nReply in under 150 words: what you found or changed, with file paths.")
+            ("" if raw or reviewing else "\n\nReply in under 150 words: what you found or changed, with file paths.")
         if raw:
             pass  # the side agent gets only the brief
         elif a["kind"] == "claude":
@@ -1157,7 +1230,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             if servers and a.get("config_dir"):
                 clear_needs_auth(a["config_dir"], [n for n, c in servers.items() if c.get("url")])
             before = touched(cwd) if kind == "edit" else {}
-            code, out, err = run_cli(argv_for(a, kind, model, eff, off, mcp_file, allow, deny, mcp_args), prompt, cwd, env, TIMEOUT.get(level, 600))
+            code, out, err = run_cli(argv_for(a, kind, model, eff, off, mcp_file, allow, deny, mcp_args), prompt, cwd, env, REVIEW_TIMEOUT if reviewing else TIMEOUT.get(level, 600))
             # A timed-out edit leaves its work in the tree: the next account would start over on top of it, so hand it back as is.
             if code == 124 and kind == "edit" and (left := sorted(f for f, t in touched(cwd).items() if before.get(f) != t)):
                 job["cause"] = "brief"
@@ -1249,10 +1322,10 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                     break
                 check_fails.add(check_failure)
                 continue
-            return f"{notice}Done by {label}; check `{check}` exited 0, passed:\n{tail[-300:]}\n\nAgent notes:\n{out[:2000]}"
+            return reviewed(f"{notice}Done by {label}; check `{check}` exited 0, passed:\n{tail[-300:]}\n\nAgent notes:\n{out[:2000]}")
         if raw:
             return out
-        return f"{notice}Done by {label}.\n{out[:2000]}"
+        return reviewed(f"{notice}Done by {label}.\n{out[:2000]}")
     if raw:
         return ""
     # Work a failed try left in the tree: without the list, the chat redid files that already existed.
@@ -1269,7 +1342,8 @@ SPEC = {
     "description": "Runs bounded work on the user's secondary accounts so this account's limits last: searches, reading or summarizing files, "
                    "edits you can brief exactly. A lone test or build run stays here: its output comes back either way. Independent pieces go in \"tasks\" and run in parallel. "
                    "Keep design and the final check here; \"do it here\" means do it yourself. "
-                   "A run stops at 10 minutes (heavy 20, max 30): split a brief bigger than that into parts.",
+                   "A run stops at 10 minutes (heavy 20, max 30): split a brief bigger than that into parts. "
+                   "A done edit gets a light review. " + AFTER_REVIEW,
     # With many MCP servers Claude Code defers their tools behind ToolSearch; deferred, delegate went uncalled (2026-11-23: 0 of 5 chats).
     "_meta": {"anthropic/alwaysLoad": True},
     "inputSchema": {"type": "object", "required": ["kind"], "properties": {
@@ -1526,7 +1600,7 @@ def rule(event):
         # The first prompt comes before any reply, so the model is not known yet: the model reads which half applies.
         only = deck_only()
         return (f"frugal: secondary accounts are set up. On Opus or Fable, delegate every bounded task with {TOOL}, level per task; "
-                f"keep here only design, judgment calls and the final check. A change that edits two or more files, backend-only too: do not read the files here: after at most one search to find them, send the request as one edit job, level heavy (goal, files, constraints, a check that proves it; the delegate reads the code and designs the change), then review its diff. On Haiku or Sonnet, work here; {TOOL} only when the user asks."
+                f"keep here only design, judgment calls and the final check. A change that edits two or more files, backend-only too: do not read the files here: after at most one search to find them, send the request as one edit job, level heavy (goal, files, constraints, a check that proves it; the delegate reads the code and designs the change), then review its diff. {AFTER_REVIEW} On Haiku or Sonnet, work here; {TOOL} only when the user asks."
                 + (f" MCP servers for delegates only, not loaded here: {', '.join(only)}; name one in mcp when a task needs it." if only else "")
                 + where(event))
     line = nudge(s.get("reads", 0), s.get("shell", 0), s.get("delegated", 0))
@@ -1662,7 +1736,7 @@ def edit_brief(s, path, cwd):
     return (f"{head} as one {TOOL} call, "
             f"kind \"edit\", level \"heavy\", with this brief filled in: task = \"{s.get('request', '')} Files read: {files}. "
             + (f"Done here: {rel(path)}. " if path else "") + "Goal and constraints: <what must hold; the delegate reads the code and designs the change>.\"; check = the project's test command or a compile of those files, "
-            "from the project root. Then review its diff. If no account finishes it, give that brief to one Agent call "
+            f"from the project root. Then review its diff. {AFTER_REVIEW} If no account finishes it, give that brief to one Agent call "
             "(subagent_type general-purpose, model sonnet) instead of editing here.")
 
 
@@ -2798,6 +2872,51 @@ def selftest():
             job = {}
             r = brief("x" * 3000, "edit", None, None, None, repo, job=job)
             assert "timed out after changing new.txt," in r and "old.txt" not in r and job["level"] == "heavy", (r, job)
+        # a done edit that changed files gets one light read-only review on another account; it never changes the edit's result
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            saved = g["load"], g["log_job"]
+            runs, logged, says = [], [], []
+
+            def edit_then_review(argv, prompt, cwd, env, timeout=600):
+                runs.append((argv, prompt, timeout))
+                if "Review a finished edit" in prompt:
+                    return says[0]
+                if "make it" in prompt:
+                    Path(cwd, "made.txt").write_text(f"content-{len(runs)}\n" + "y" * says[1], encoding="utf-8")
+                    os.utime(Path(cwd, "made.txt"), (len(runs), len(runs)))
+                return 0, "edited", ""
+
+            g.update(run_cli=edit_then_review, log_job=logged.append,
+                     load=lambda: {"accounts": [{"id": "ed", "kind": "claude"}, {"id": "rv", "kind": "claude"}], "order_mode": "custom", "order": ["ed", "rv"]})
+            try:
+                for said, want in [((0, "ok", ""), "\nReview (light, rv): ok"),
+                                   ((0, "fix:\nmade.txt:1 wrong\nmade.txt:2 unmet", ""), "\nReview (light, rv): fix\nmade.txt:1 wrong\nmade.txt:2 unmet"),
+                                   ((1, "", "boom"), "\nReview: skipped"), ((124, "", "timed out"), "\nReview: skipped"), ((0, "looks fine to me", ""), "\nReview: skipped")]:
+                    Path(repo, "made.txt").unlink(missing_ok=True)
+                    runs.clear()
+                    logged.clear()
+                    says[:] = [said, 0]
+                    r = brief("make it", "edit", None, None, None, repo, job=(job := {"kind": "edit"}))
+                    assert r.startswith("Done by ed") and r.endswith(want) and outcome(r, job) == "done" and job["account"] == "ed", (r, job)
+                    argv, prompt, timeout = runs[-1]
+                    assert len(runs) == 2 and timeout == REVIEW_TIMEOUT and "+content-1" in prompt and "make it" in prompt and "150 words" not in prompt, runs
+                    assert "Edit" not in argv[argv.index("--allowedTools") + 1].split(), argv
+                    last = logged[-1]
+                    assert last["kind"] == "review" and last["level"] == "light" and last["status"] == ("failed" if "skipped" in want else "done"), last
+                says[:] = [(0, "ok", ""), REVIEW_DIFF_MAX]
+                Path(repo, "made.txt").unlink()
+                runs.clear()
+                brief("make it", "edit", None, None, None, repo)
+                assert "[diff truncated]" in runs[-1][1], runs[-1][1][-300:]
+                runs.clear()
+                r = brief("change nothing", "edit", None, None, None, repo)
+                assert "Review" not in r and len(runs) == 1, (r, runs)
+                g["load"] = lambda: {"accounts": [{"id": "ed", "kind": "claude"}]}  # no other account: the editor's reviews
+                Path(repo, "made.txt").unlink()
+                assert brief("make it", "edit", None, None, None, repo).endswith("\nReview (light, ed): ok")
+            finally:
+                g["load"], g["log_job"] = saved
         # each CLI's usage: tokens and cost add up across tries, the reply is the bare answer
         job = {}
         assert cli_reply("grok", json.dumps({"text": "ok", "usage": {"total_tokens": 100}, "total_cost_usd": 0.5}), "", job) == ("ok", "")
