@@ -548,7 +548,7 @@ def fit(effort, efforts):
 def choose(a, kind, level=None, effort=None):
     rule = RULES[a["kind"]]
     level = level if level in LEVELS else DEFAULT_LEVEL.get(kind, "light")
-    level = min(level, PLAN_TOP[tier(a)], key=LEVELS.index)  # a plan never runs above its top level
+    level = min(level, top(a), key=LEVELS.index)  # a plan never runs above its top level
     model, base = rule["levels"][level]
     # A Codex model the login does not list falls back to the one in its config.toml.
     if a["kind"] == "codex":
@@ -652,8 +652,13 @@ def tier(a):
     return TIERS[a["id"]]
 
 
+def top(a):
+    """Top level an account runs. Free OpenCode finished 0/7 real edits since 12-01: searches only."""
+    return "light" if a["kind"] == "opencode" and tier(a) == "free" else PLAN_TOP[tier(a)]
+
+
 def too_light(a, level):
-    return level in LEVELS and LEVELS.index(level) > LEVELS.index(PLAN_TOP[tier(a)])
+    return level in LEVELS and LEVELS.index(level) > LEVELS.index(top(a))
 
 
 def order(accounts, busy, level=None, data=None, kind=None):
@@ -2183,8 +2188,8 @@ def selftest():
     assert argv_for(grok, "search", None, "low", (), "a.md", (), ["mcp__py__send_x"])[-4:] == ["--agent", "a.md", "--deny", "MCPTool(py__send_x)"]
     assert AUTH.search("Error: Not signed in. To authenticate")
     oc = {"id": "o", "kind": "opencode", "model": "opencode/glm-5.3-flash-free", "data_dir": "/d"}
-    assert choose({**oc, "plan": "paid"}, "search", "max") == ("opencode/glm-5.3-flash-free", "high") and choose(oc, "search", "max") == ("opencode/glm-5.3-flash-free", "medium") and account_env(oc) == {"XDG_DATA_HOME": "/d"}
-    assert argv_for(oc, "search", *choose(oc, "search"))[-6:] == ["medium", "--agent", "plan", "--auto", "--format", "json"] and "build" in argv_for(oc, "edit", "m", "low")
+    assert choose({**oc, "plan": "paid"}, "search", "max") == ("opencode/glm-5.3-flash-free", "high") and choose(oc, "search", "max") == ("opencode/glm-5.3-flash-free", "low") and too_light(oc, "standard") and not too_light({**oc, "plan": "paid"}, "standard") and account_env(oc) == {"XDG_DATA_HOME": "/d"}
+    assert argv_for(oc, "search", *choose(oc, "search"))[-6:] == ["low", "--agent", "plan", "--auto", "--format", "json"] and "build" in argv_for(oc, "edit", "m", "low")
     pickle = {"kind": "opencode", "model": "opencode/big-pickle"}
     assert blocked(pickle, {}) and not blocked(pickle, {"training": "all"}) and not blocked(oc, {}) and not may_train(oc)
     goog, ag0 = {"id": "gf", "kind": "api", "provider": "google", "model": "google/f"}, {"id": "ag0", "kind": "antigravity"}
@@ -2948,7 +2953,7 @@ def selftest():
         assert set(touched(d)) == {"a.txt"}, touched(d)
     # A failed provider goes last; a timed-out try moves up to heavy: a strong account and 20 minutes.
     real = {k: g[k] for k in ("run_cli", "load", "save", "log_job", "run_check", "touched", "catalog")}
-    accounts = [{"id": "o1", "kind": "opencode", "model": "opencode/glm-5.3-flash-free"}, {"id": "o2", "kind": "opencode", "model": "opencode/glm-5.3-flash-free"},
+    accounts = [{"id": "o1", "kind": "opencode", "model": "opencode/glm-5.3-flash-free", "plan": "paid"}, {"id": "o2", "kind": "opencode", "model": "opencode/glm-5.3-flash-free", "plan": "paid"},
                 {"id": "x", "kind": "codex"}, {"id": "c", "kind": "claude"}]
     tries, replies = [], []
     g.update(run_cli=lambda argv, prompt, cwd, env, timeout=600: (tries.append((argv[0], timeout)), prompts.append(prompt), replies.pop(0))[2],
