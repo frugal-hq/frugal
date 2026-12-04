@@ -1120,9 +1120,8 @@ def review(task, files, editor, cwd, mcp=()):
                 status, line = "done", "\n".join([f"Review (light, {job['account']}): fix", *issues])
         if status == "failed" and not job.get("account"):
             status = "not delegated"
-    except Cancelled:
+    except Cancelled:  # the edit is done: a cancel stops only the review
         status = "cancelled"
-        raise
     except Exception:
         traceback.print_exc()  # the edit is done: a broken review never changes that
     finally:
@@ -1400,7 +1399,7 @@ def run_job(b, args, cwd):
         return text
     finally:
         TL.job = None
-        status = "cancelled" if req and req.cancelled else outcome(text, job) if text else "failed"
+        status = "cancelled" if text is None and req and req.cancelled else outcome(text, job) if text else "failed"
         entry = {**job, "status": status, "end": time.time(), "result": (text or "")[:300]}
         if status == "failed":
             entry["cause"] = job.get("cause") or "frugal"
