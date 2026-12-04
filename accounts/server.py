@@ -1073,7 +1073,7 @@ def failed_try(job, a, model, code, began, reason, cause):
 REVIEW_TIMEOUT = 180
 REVIEW_DIFF_MAX = 12000
 # Added where the main chat is told to review a delegated edit's diff.
-AFTER_REVIEW = ('A "Review (light...): ok" reply needs no diff re-read, spot-check at most one item; '
+AFTER_REVIEW = ('A "Review (light...): ok" reply means done: no diff re-read, no spot-check; tell the user in at most 3 lines. '
                 '"fix" lists issues: send them back as an edit job.')
 
 
