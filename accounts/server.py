@@ -1192,7 +1192,8 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             if escalate and level not in ("heavy", "max") and any(x["kind"] in STRONG_KINDS for x in pool):
                 level = "heavy"
                 pool = [x for x in pool if x["kind"] in STRONG]
-            pool.sort(key=lambda x: (x["id"] == job.get("editor"), weak_failed and x["kind"] not in STRONG_KINDS, x["kind"] in failed_kinds))
+            # a review on free OpenCode ran out its 180 s on a 426 s Deck edit (2026-12-03): free accounts review last
+            pool.sort(key=lambda x: (x["id"] == job.get("editor"), reviewing and tier(x) == "free", weak_failed and x["kind"] not in STRONG_KINDS, x["kind"] in failed_kinds))
             a = pool[0]
             BUSY[a["id"]] = BUSY.get(a["id"], 0) + 1
         tried.append(a["id"])
