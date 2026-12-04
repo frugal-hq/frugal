@@ -10,7 +10,7 @@
 <p align="center">A low-token working mode for Claude Code.</p>
 
 <p align="center">
-  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.1-blue" alt="Version 1.1.1"></a>
+  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.2-blue" alt="Version 1.1.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/frugal-hq/frugal" alt="License: MIT"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin"></a>
 </p>
@@ -124,16 +124,25 @@ Heavy work goes to Codex, Grok, Claude or paid Antigravity accounts; OpenCode mo
 
 ## Versions
 
-### 1.1.1
+### 1.1.2
 
-Each finished delegated edit gets a cheap second look, so Opus re-reads fewer diffs.
+Delegated edits take fewer turns, and a delegate that changed nothing is no longer marked done.
 
-- After a delegated edit passes its check, a read-only `light` job reviews its diff within 180 seconds, on another account when one is ready. The reply ends with `Review (light, <id>): ok`, or `fix` and up to 10 issues. A review that fails says `Review: skipped` and never changes the edit's result.
-- Free OpenCode models take only light work: since 2026-12-01 they finished 0 of 7 real edits.
-- On ten larger tasks with Opus and every delegate on one Max account, a build with the review passed 20/20 and cost the main account 0.159 USD per run, against 0.177 for 1.1.0 and 0.184 for 1.0.0. On three multi-file tasks it passed 6/6 at 0.188 USD, against 0.206.
+- `Review (light, <id>): ok` closes the job. The chat skips the spot-check of the diff and answers in at most 3 lines.
+- An edit job without a check that changes no file counts as a failed try, and the next account takes it. If it has a passing check, the reply says no file changed and no review runs.
+- Delegates are told not to install packages unless the task asks, and to say so when a check needs missing dependencies.
+- Free accounts get reviews last, after a free OpenCode model ran out its 180 seconds reviewing a large edit.
+- If the chat cancels a call during its review, the finished edit still counts as done.
+- On ten larger tasks with Opus and every delegate on one Max account, 1.1.2 passed 20/20 and cost the main account 0.144 USD per run, against 0.177 for 1.1.0. That is 17% less, and it was cheaper on 9 of the 10 tasks.
+- Correction to 1.1.1: its figures included runs where Claude Code moved a delegate call to the background after 120 seconds, so the run ended before the review. Without those runs, 1.1.1 saved 7.5% on nine of the ten tasks, and the three multi-file tasks showed no saving.
 
 <details>
 <summary>Older versions</summary>
+
+**1.1.1**: Each finished delegated edit gets a cheap second look, so Opus re-reads fewer diffs.
+- After a delegated edit passes its check, a read-only `light` job reviews its diff within 180 seconds, on another account when one is ready. The reply ends with `Review (light, <id>): ok`, or `fix` and up to 10 issues. A review that fails says `Review: skipped` and never changes the edit's result.
+- Free OpenCode models take only light work: since 2026-12-01 they finished 0 of 7 real edits.
+- On ten larger tasks with Opus and every delegate on one Max account, a build with the review passed 20/20 and cost the main account 0.159 USD per run, against 0.177 for 1.1.0 and 0.184 for 1.0.0. On three multi-file tasks it passed 6/6 at 0.188 USD, against 0.206 (corrected under 1.1.2).
 
 **1.1.0**: Delegated work lands on an account that can finish it more often, and each account gets only the work its plan can carry.
 - A failed delegate tries the other accounts before it hands the task back to the chat. A quick provider error, or a failure on a free or weaker account, does not use up one of the three tries.
