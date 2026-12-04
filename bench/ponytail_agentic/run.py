@@ -355,6 +355,14 @@ def _delegate_jobs(workdir):
     return {"jobs": len(js), "jobs_ok": sum(j.get("status") == "done" for j in js),
             "job_accounts": [f'{j.get("account")}:{j.get("kind")}:{j.get("status")}' for j in js]}
 
+def _backgrounded(session_id):
+    """True when Claude Code moved an MCP call (delegate) to the background in this cell: the -p turn can end
+    before the result and its review, so the cell's main cost is too low (5 L110 cells, 2026-12-03)."""
+    if not session_id: return False
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return any("was moved to the background as task" in f.read_text(encoding="utf-8", errors="replace")
+               for f in (home / "projects").glob(f"*/{session_id}.jsonl"))
+
 def score_workspace(task_id, arm, model, workdir: Path):
     with _SCORE_LOCK:
         return _score_workspace(task_id, arm, model, workdir)
@@ -372,6 +380,7 @@ def _score_workspace(task_id, arm, model, workdir: Path):
                     "cache_tokens": (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0),
                     "subagents": (j.get("subagent_stats") or {}).get("spawned", 0),
                     "sub_cost": sum(v.get("costUSD") or 0 for k, v in (j.get("modelUsage") or {}).items() if k != MODELS[model])}
+            if _backgrounded(j.get("session_id")): meta["backgrounded"] = True
             result_text = j.get("result", "")
         except Exception: pass
     se = workdir / "_claude.stderr.txt"
@@ -451,6 +460,7 @@ def run_cell(task_id, arm, model, workdir: Path):
                 env.pop("FRUGAL_DELEGATED", None)
                 env.pop("FRUGAL_NO_ACCOUNTS", None)
                 env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+                env["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"] = "0"   # keep delegate calls in the turn (verified 2.1.333: 130 s call returns)
             elif arm in ("frugalv", "frugalref"):
                 env.pop("FRUGAL_DELEGATED", None)
                 env["FRUGAL_NO_ACCOUNTS"] = "1"
@@ -556,7 +566,7 @@ def _geo(by, model, arm, ref, tasks):
 def overall(results, ref="baseline"):
     by = defaultdict(list)
     for r in results:
-        if r.get("cost") and not r.get("anchor"): by[(r["model"], r["arm"], r["task"])].append(r)
+        if r.get("cost") and not r.get("anchor") and not r.get("backgrounded"): by[(r["model"], r["arm"], r["task"])].append(r)
     for model in sorted({k[0] for k in by}):
         arms = sorted({k[1] for k in by if k[0] == model})
         print(f"\n=== overall ({model}) ===")
