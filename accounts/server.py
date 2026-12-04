@@ -1165,9 +1165,12 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
     if check:
         text += f"\n\nDone when this bash command exits 0: {check}"
 
+    def changes():
+        return sorted(f for f, t in touched(cwd).items() if start.get(f) != t) if kind == "edit" else []
+
     def reviewed(reply):
-        changed = sorted(f for f, t in touched(cwd).items() if start.get(f) != t) if kind == "edit" else []
-        return f"{reply}\n{review(task, changed, a['id'], cwd, mcp)}" if changed else reply
+        changed = changes()
+        return f"{reply}\n{review(task, changed, a['id'], cwd, mcp)}" if changed else reply + ("\nNo file changed; the check already passed." if kind == "edit" and check else "")
 
     while spent < MAX_TRIES and not (reviewing and tried):
         with LOCK:
@@ -1326,6 +1329,13 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             return reviewed(f"{notice}Done by {label}; check `{check}` exited 0, passed:\n{tail[-300:]}\n\nAgent notes:\n{out[:2000]}")
         if raw:
             return out
+        if kind == "edit" and not changes():  # a brief the agent never acted on (agy got none) is no done edit
+            failure = "no file changed"
+            failed_try(job, a, model, code, began, failure, "brief")
+            failed_kinds.add(a["kind"])
+            spent += a["kind"] in STRONG_KINDS
+            escalate = escalate or a["kind"] not in STRONG_KINDS
+            continue
         return reviewed(f"{notice}Done by {label}.\n{out[:2000]}")
     if raw:
         return ""
@@ -2911,8 +2921,13 @@ def selftest():
                 brief("make it", "edit", None, None, None, repo)
                 assert "[diff truncated]" in runs[-1][1], runs[-1][1][-300:]
                 runs.clear()
-                r = brief("change nothing", "edit", None, None, None, repo)
-                assert "Review" not in r and len(runs) == 1, (r, runs)
+                r = brief("change nothing", "edit", None, None, None, repo, job=(job := {}))
+                assert "Review" not in r and not r.startswith("Done") and len(runs) == 2 and [x["account"] for x in job["failures"]] == ["ed", "rv"] \
+                    and {x["reason"] for x in job["failures"]} == {"no file changed"} and job["cause"] == "brief", (r, runs, job)  # no change, no check: the next account tries
+                runs.clear()
+                r = brief("change nothing", "edit", "exit 0", None, None, repo)
+                assert r.startswith("Done by ed") and r.endswith("\nNo file changed; the check already passed.") and "Review" not in r and len(runs) == 1, (r, runs)
+                assert INSTALL_RULE.strip() in CODEX_RULES and INSTALL_RULE.strip() in runs[0][1], runs[0][1]  # the Claude delegate's prompt and the short set
                 g["load"] = lambda: {"accounts": [{"id": "ed", "kind": "claude"}]}  # no other account: the editor's reviews
                 Path(repo, "made.txt").unlink()
                 assert brief("make it", "edit", None, None, None, repo).endswith("\nReview (light, ed): ok")
