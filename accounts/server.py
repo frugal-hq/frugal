@@ -579,6 +579,12 @@ STRONG = {"codex": 0, "grok": 1, "claude": 2, "antigravity": 3}
 STATS = {}
 
 
+def job_lost(j):
+    pid, owner = j.get("pid"), j.get("server_pid")
+    return (type(pid) is int and pid > 0 and os.getpid() not in (pid, owner)
+            and not perf.pid_alive(pid) and (not owner or not perf.pid_alive(owner)))
+
+
 def job_stats(kind=None):
     """{account id: (tries, ok)} over the last 30 days of jobs.jsonl, of one task kind if given; reparsed only when the file changes."""
     # frugal: jobs.jsonl is never trimmed, so a change reparses the whole file; read only its tail if that gets slow.
@@ -587,29 +593,37 @@ def job_stats(kind=None):
     except OSError:
         return {}
     key = (str(JOBS), st.st_mtime_ns, st.st_size)
-    if STATS.get("key") != key:
-        last = {}
-        for line in JOBS.read_text(encoding="utf-8").splitlines():
-            try:
-                j = json.loads(line.strip("\0"))  # a crash can leave NUL bytes before the next appended line
-                last[j["id"]] = j  # a job is logged again as its status changes; the last line wins
-            except (ValueError, KeyError, TypeError):
-                continue
-        since, stats, by = time.time() - 30 * 86400, {}, {}
-        for j in last.values():
-            if j.get("status") not in ("done", "failed") or (j.get("start") or j.get("end") or 0) < since:
-                continue
-            failed = [f.get("account") for f in j.get("failures") or [] if f.get("account")]
-            acc = j.get("account")
-            if acc and (j["status"] == "done" or acc not in failed):
-                failed.append(acc)
-            for aid in failed:
-                ok = aid == acc and j["status"] == "done"
-                t, k = stats.get(aid, (0, 0))
-                stats[aid] = (t + 1, k + ok)
-                t, k = by.get((aid, j.get("kind")), (0, 0))
-                by[aid, j.get("kind")] = (t + 1, k + ok)
-        STATS.update(key=key, stats=stats, by=by)
+    if STATS.get("key") != key or any(map(job_lost, STATS["running"])):
+        with file_lock():
+            last = {}
+            for line in JOBS.read_text(encoding="utf-8").splitlines():
+                try:
+                    j = json.loads(line.strip("\0"))  # a crash can leave NUL bytes before the next appended line
+                    last[j["id"]] = j  # a job is logged again as its status changes; the last line wins
+                except (ValueError, KeyError, TypeError):
+                    continue
+            since, stats, by, running = time.time() - 30 * 86400, {}, {}, []
+            for j in last.values():
+                # 22 jobs stayed running in the 2026-12-01 onward sample.
+                if j.get("status") == "running" and j.get("pid"):
+                    if job_lost(j):
+                        log_job({**j, "status": "lost", "cause": "frugal", "end": time.time(), "result": "Delegate process exited before the job finished."})
+                    else:
+                        running.append(j)
+                if j.get("status") not in ("done", "failed") or (j.get("start") or j.get("end") or 0) < since:
+                    continue
+                failed = [f.get("account") for f in j.get("failures") or [] if f.get("account")]
+                acc = j.get("account")
+                if acc and (j["status"] == "done" or acc not in failed):
+                    failed.append(acc)
+                for aid in failed:
+                    ok = aid == acc and j["status"] == "done"
+                    t, k = stats.get(aid, (0, 0))
+                    stats[aid] = (t + 1, k + ok)
+                    t, k = by.get((aid, j.get("kind")), (0, 0))
+                    by[aid, j.get("kind")] = (t + 1, k + ok)
+            st = JOBS.stat()
+            STATS.update(key=(str(JOBS), st.st_mtime_ns, st.st_size), stats=stats, by=by, running=running)
     return STATS["stats"] if kind is None else {aid: v for (aid, k), v in STATS["by"].items() if k == kind}
 
 
@@ -1538,8 +1552,14 @@ SPEC = {
 
 def log_job(entry):
     # frugal: the file only grows; trim it to the last few thousand lines once it gets large.
-    with LOCK, file_lock(), open(JOBS, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry) + "\n")
+    if entry.get("status") == "running" and entry.get("pid"):
+        entry = {**entry, "server_pid": os.getpid()}
+    with file_lock(), open(JOBS, "a+b") as f:
+        if f.tell():
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+        f.write((json.dumps(entry) + "\n").encode("utf-8"))
         f.flush()
         os.fsync(f.fileno())  # a crash left 14961 null bytes in jobs.jsonl (2026-11-30)
 
@@ -2480,6 +2500,19 @@ def selftest():
         oc = [{"id": "o", "kind": "opencode"}, {"id": "c", "kind": "claude"}]
         assert [a["id"] for a in order(oc, {}, "standard", None, "edit")] == ["c"] and order(oc[:1], {}, "standard", None, "edit")[0]["id"] == "o"
         assert [a["id"] for a in ranked(oc, {}, "search")] == ["o", "c"] and [a["id"] for a in order(oc, {}, "standard", None, "search")] == ["o", "c"]
+        with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as p:
+            legacy = {"id": "legacy", "status": "running", "account": "x", "start": now}
+            row = {**legacy, "id": "gone", "pid": p.pid}
+            JOBS.write_text("", encoding="utf-8")
+            log_job({**row, "id": "owned"})
+            with JOBS.open("a", encoding="utf-8") as f:
+                f.write("\n".join(map(json.dumps, [{**row, "id": "live", "pid": os.getpid()}, legacy, row])))
+            assert perf.pid_alive(p.pid) and job_stats() == {}
+            p.communicate(timeout=10)
+        assert job_stats() == {} and job_stats() == {}
+        entries = [json.loads(line) for line in JOBS.read_text(encoding="utf-8").splitlines()]
+        assert [(j["id"], j["status"]) for j in entries] == [("owned", "running"), ("live", "running"), ("legacy", "running"), ("gone", "running"), ("gone", "lost")]
+        assert entries[-1]["cause"] == "frugal" and entries[-1]["end"] >= now, entries[-1]
     finally:
         globals()["JOBS"] = saved_jobs
     assert "--effort" in argv_for(claude, "search", "haiku", "low") and "Bash Read Grep Glob" in argv_for(claude, "search", "haiku", "low")
