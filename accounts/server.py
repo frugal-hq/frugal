@@ -1300,7 +1300,7 @@ def review(task, files, editor, cwd, mcp=()):
 
 def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
     job = {} if job is None else job  # filled with the account, model and cost of the last try
-    reviewing, task = job.get("kind") == "review", text  # a review gets one short try, on another account than the editor's if one is ready
+    reviewing, task = job.get("kind") == "review", text
     if check and kind == "run":
         return run_brief(text, check, level, effort, cwd, job)
     if (barred := [n for n in mcp if n in load().get("no_delegate_mcp", [])]):  # set per server in Frugal Deck's MCP servers
@@ -1333,7 +1333,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         changed = changes()
         return f"{reply}\n{review(task, changed, a['id'], cwd, mcp)}" if changed else reply + ("\nNo file changed; the check already passed." if kind == "edit" and check else "")
 
-    while spent < MAX_TRIES and not (reviewing and tried):
+    while spent < MAX_TRIES:
         accounts = load()["accounts"]
         refresh_key_plans(accounts)
         record_plans(accounts)
@@ -1343,7 +1343,10 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             # A task needing a claude_only_mcp server never goes to Codex, Grok or OpenCode, nor one needing a server with an
             # mcp_kinds list to an account of another kind; a server without a list goes to any kind.
             only, kinds = data.get("claude_only_mcp", []), data.get("mcp_kinds", {})  # both set per server in Frugal Deck's MCP servers
-            pool = [a for a in order(data["accounts"], BUSY, level, data, kind) if a["id"] not in tried and not (raw and agent(a["kind"]) in ("grok", "opencode", "antigravity"))
+            accounts = data["accounts"]
+            if reviewing:  # free OpenCode timed out on all 9 reviews from 2026-12-01 onward
+                accounts = [a for a in accounts if a["id"] not in tried and not (agent(a["kind"]) == "opencode" and tier(a) == "free")]
+            pool = [a for a in order(accounts, BUSY, level, data, kind) if a["id"] not in tried and not (raw and agent(a["kind"]) in ("grok", "opencode", "antigravity"))
                     and not any(a["kind"] != "claude" and n in only or n in kinds and a["kind"] not in kinds[n] for n in servers) and not blocked(a, data)]
             if servers:  # frugal: Antigravity delegates do not take MCP servers yet.
                 if pool and all(a["kind"] == "antigravity" for a in pool):
@@ -1357,7 +1360,6 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             if escalate and level not in ("heavy", "max") and any(x["kind"] in STRONG_KINDS for x in pool):
                 level = "heavy"
                 pool = [x for x in pool if x["kind"] in STRONG]
-            # a review on free OpenCode ran out its 180 s on a 426 s Deck edit (2026-12-03): free accounts review last
             pool.sort(key=lambda x: (x["id"] == job.get("editor"), reviewing and tier(x) == "free", weak_failed and x["kind"] not in STRONG_KINDS, x["kind"] in failed_kinds))
             a = pool[0]
             BUSY[a["id"]] = BUSY.get(a["id"], 0) + 1
@@ -1400,6 +1402,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                 clear_needs_auth(a["config_dir"], [n for n, c in servers.items() if c.get("url")])
             before = touched(cwd) if kind == "edit" else {}
             code, out, err = run_cli(argv_for(a, kind, model, eff, off, mcp_file, allow, deny, mcp_args), prompt, cwd, env, REVIEW_TIMEOUT if reviewing else TIMEOUT.get(level, 600))
+            quick = code not in (0, 124) and time.time() - began < QUICK
             # A timed-out edit leaves its work in the tree: the next account would start over on top of it, so hand it back as is.
             if code == 124 and kind == "edit" and (left := sorted(f for f, t in touched(cwd).items() if before.get(f) != t)):
                 job["cause"] = "brief"
@@ -1472,9 +1475,13 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         label = f"{name(a['id'])} ({', '.join(filter(None, [model, f'{eff} effort' if eff else None]))})"
         if code != 0 or not out:
             failure = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", err.strip() or out.strip() or f"exit {code}").split())[-400:]
-            failed_try(job, a, model, code, began, failure, "brief" if code == 124 else "account")
+            cause = "brief" if code == 124 else "account"
+            failed_try(job, a, model, code, began, failure, cause)
             failed_kinds.add(a["kind"])
-            quick = code not in (0, 124) and time.time() - began < QUICK
+            if reviewing:  # an OpenCode review failed in 23 s on "Unexpected server error" (2026-12-05 test): any exit but a timeout tries the next account
+                if cause != "account":
+                    break
+                continue
             spent += a["kind"] in STRONG_KINDS and not quick
             escalate = escalate or a["kind"] not in STRONG_KINDS and not quick
             if code == 124 and level not in ("heavy", "max"):
@@ -3262,7 +3269,7 @@ def selftest():
         # a done edit that changed files gets one light read-only review on another account; it never changes the edit's result
         with tempfile.TemporaryDirectory() as repo:
             subprocess.run(["git", "init", "-q", repo], check=True)
-            saved = g["load"], g["log_job"]
+            saved = g["load"], g["log_job"], g["QUICK"]
             runs, logged, says = [], [], []
 
             def edit_then_review(argv, prompt, cwd, env, timeout=600):
@@ -3277,6 +3284,7 @@ def selftest():
             g.update(run_cli=edit_then_review, log_job=logged.append,
                      load=lambda: {"accounts": [{"id": "ed", "kind": "claude"}, {"id": "rv", "kind": "claude"}], "order_mode": "custom", "order": ["ed", "rv"]})
             try:
+                g["QUICK"] = 0
                 for said, want in [((0, "ok", ""), "\nReview (light, rv): ok"),
                                    ((0, "fix:\nmade.txt:1 wrong\nmade.txt:2 unmet", ""), "\nReview (light, rv): fix\nmade.txt:1 wrong\nmade.txt:2 unmet"),
                                    ((1, "", "boom"), "\nReview: skipped"), ((124, "", "timed out"), "\nReview: skipped"), ((0, "looks fine to me", ""), "\nReview: skipped")]:
@@ -3287,10 +3295,11 @@ def selftest():
                     r = brief("make it", "edit", None, None, None, repo, job=(job := {"kind": "edit"}))
                     assert r.startswith("Done by ed") and r.endswith(want) and outcome(r, job) == "done" and job["account"] == "ed", (r, job)
                     argv, prompt, timeout = runs[-1]
-                    assert len(runs) == 2 and timeout == REVIEW_TIMEOUT and "+content-1" in prompt and "make it" in prompt and "150 words" not in prompt, runs
+                    assert len(runs) == (3 if said[0] == 1 else 2) and timeout == REVIEW_TIMEOUT and "+content-1" in prompt and "make it" in prompt and "150 words" not in prompt, runs
                     assert "Edit" not in argv[argv.index("--allowedTools") + 1].split(), argv
                     last = logged[-1]
                     assert last["kind"] == "review" and last["level"] == "light" and last["status"] == ("failed" if "skipped" in want else "done"), last
+                g["QUICK"] = saved[2]
                 says[:] = [(0, "ok", ""), REVIEW_DIFF_MAX]
                 Path(repo, "made.txt").unlink()
                 runs.clear()
@@ -3308,7 +3317,7 @@ def selftest():
                 Path(repo, "made.txt").unlink()
                 assert brief("make it", "edit", None, None, None, repo).endswith("\nReview (light, ed): ok")
             finally:
-                g["load"], g["log_job"] = saved
+                g["load"], g["log_job"], g["QUICK"] = saved
         # each CLI's usage: tokens and cost add up across tries, the reply is the bare answer
         job = {}
         assert cli_reply("grok", json.dumps({"text": "ok", "usage": {"total_tokens": 100}, "total_cost_usd": 0.5}), "", job) == ("ok", "")
@@ -3463,7 +3472,7 @@ def selftest():
             open(os.path.join(d, f), "w").write("1")
         assert set(touched(d)) == {"a.txt"}, touched(d)
     # A failed provider goes last; a timed-out try moves up to heavy: a strong account and 20 minutes.
-    real = {k: g[k] for k in ("run_cli", "load", "save", "log_job", "run_check", "touched", "catalog")}
+    real = {k: g[k] for k in ("run_cli", "load", "save", "log_job", "run_check", "touched", "catalog", "QUICK")}
     accounts = [{"id": "o1", "kind": "opencode", "model": "opencode/glm-5.3-flash-free", "plan": "paid"}, {"id": "o2", "kind": "opencode", "model": "opencode/glm-5.3-flash-free", "plan": "paid"},
                 {"id": "x", "kind": "codex"}, {"id": "c", "kind": "claude"}]
     tries, replies = [], []
@@ -3478,6 +3487,20 @@ def selftest():
         assert brief("big", "search", None, "standard", None, ".", job=job).startswith("Done by c"), tries
         assert tries == [("opencode", 600), ("codex", 1200), ("claude", 1200)] and [f["exit"] for f in job["failures"]] == [124, 1], (tries, job)
         assert job["cause"] == "account", job
+        saved_accounts = accounts[:]
+        accounts[:] = [{"id": "free", "kind": "opencode", "model": "p/m", "plan": "free"}]
+        tries.clear()
+        brief("review", "search", None, "light", None, ".", job={"kind": "review"})
+        assert not tries, tries
+        accounts += [{"id": "ed", "kind": "claude"}, {"id": "rv", "kind": "grok"}, {"id": "paid", "kind": "opencode", "model": "p/m", "plan": "paid"}]
+        for reply, quick in [((1, "", "provider disconnected"), QUICK), ((1, "", "quota"), 0)]:
+            g["QUICK"] = quick
+            tries.clear()
+            job, replies[:] = {"kind": "review", "editor": "ed"}, [reply, (0, "ok", "")]
+            assert brief("review", "search", None, "light", None, ".", job=job).startswith("Done by paid"), job
+            assert tries == [("grok", REVIEW_TIMEOUT), ("opencode", REVIEW_TIMEOUT)] and job["failures"][0]["cause"] == "account", (tries, job)
+        g["QUICK"] = real["QUICK"]
+        accounts[:] = saved_accounts
         # A check that fails the same way after two accounts' work stops there and names what they left in the tree.
         tries.clear()
         replies[:] = [(0, "ok", "")] * 4
