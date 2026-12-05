@@ -10,7 +10,7 @@
 <p align="center">A low-token working mode for Claude Code.</p>
 
 <p align="center">
-  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.2-blue" alt="Version 1.1.2"></a>
+  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.3-blue" alt="Version 1.1.3"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/frugal-hq/frugal" alt="License: MIT"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin"></a>
 </p>
@@ -124,10 +124,23 @@ Heavy work goes to Codex, Grok, Claude or paid Antigravity accounts; OpenCode mo
 
 ## Versions
 
-### 1.1.2
+### 1.1.3
 
-Delegated edits take fewer turns, and a delegate that changed nothing is no longer marked done.
+Frugal detects more account plans by itself and adds OpenRouter and DeepSeek keys with one command. It also fixes three ways delegated jobs failed.
 
+- Grok's plan comes from `~/.grok/settings_cache.json`. Claude, Codex and Grok plans update when you sign in again.
+- Frugal checks whether an OpenRouter key is on the free tier and whether a DeepSeek key has a topped-up balance, once a day and after a quota or credit error. A failed check keeps the last known plan.
+- A Google key that hits a free-tier `429` counts as free until you add it again with `--paid`.
+- `add openrouter` and `add deepseek` add a key under the provider's name on the newest DeepSeek Flash. A free OpenRouter key gets a free model.
+- Frugal Deck shows the plans, which frugal writes to `~/.frugal/plans.json`.
+- Reviews skip free OpenCode models, which timed out on all 9 of their reviews since December 1. A review that fails with an error, rather than a timeout, goes to the next account.
+- An edit that runs out of time after changing files now runs its check. If the check passes, the edit is done and gets its review instead of coming back untested.
+- A job whose process exited while it was still marked running is logged as `lost`. It no longer shows as running or counts toward an account's success rate.
+
+<details>
+<summary>Older versions</summary>
+
+**1.1.2**: Delegated edits take fewer turns, and a delegate that changed nothing is no longer marked done.
 - `Review (light, <id>): ok` closes the job. The chat skips the spot-check of the diff and answers in at most 3 lines.
 - An edit job without a check that changes no file counts as a failed try, and the next account takes it. If it has a passing check, the reply says no file changed and no review runs.
 - Delegates are told not to install packages unless the task asks, and to say so when a check needs missing dependencies.
@@ -135,9 +148,6 @@ Delegated edits take fewer turns, and a delegate that changed nothing is no long
 - If the chat cancels a call during its review, the finished edit still counts as done.
 - On ten larger tasks with Opus and every delegate on one Max account, 1.1.2 passed 20/20 and cost the main account 0.144 USD per run, against 0.177 for 1.1.0. That is 17% less, and it was cheaper on 9 of the 10 tasks.
 - Correction to 1.1.1: its figures included runs where Claude Code moved a delegate call to the background after 120 seconds, so the run ended before the review. Without those runs, 1.1.1 saved 7.5% on nine of the ten tasks, and the three multi-file tasks showed no saving.
-
-<details>
-<summary>Older versions</summary>
 
 **1.1.1**: Each finished delegated edit gets a cheap second look, so Opus re-reads fewer diffs.
 - After a delegated edit passes its check, a read-only `light` job reviews its diff within 180 seconds, on another account when one is ready. The reply ends with `Review (light, <id>): ok`, or `fix` and up to 10 issues. A review that fails says `Review: skipped` and never changes the edit's result.
