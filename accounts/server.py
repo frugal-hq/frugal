@@ -1397,24 +1397,28 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                     acp = [{"type": "http", "name": mcp_rule(n)[5:], "url": c["url"], "headers": pairs(c.get("headers"))} if c.get("url") else
                            {"name": mcp_rule(n)[5:], "command": c["command"], "args": c.get("args") or [], "env": pairs(c.get("env"))} for n, c in servers.items()]
                     f.write(f"---\nname: frugal-mcp\ndescription: frugal delegate with MCP servers\nmcpServers: {json.dumps(acp)}\n---\n")
+        timeout_check = None
         try:
             if servers and a.get("config_dir"):
                 clear_needs_auth(a["config_dir"], [n for n, c in servers.items() if c.get("url")])
             before = touched(cwd) if kind == "edit" else {}
             code, out, err = run_cli(argv_for(a, kind, model, eff, off, mcp_file, allow, deny, mcp_args), prompt, cwd, env, REVIEW_TIMEOUT if reviewing else TIMEOUT.get(level, 600))
             quick = code not in (0, 124) and time.time() - began < QUICK
-            # A timed-out edit leaves its work in the tree: the next account would start over on top of it, so hand it back as is.
+            # 9 of 16 failed edits had changed files before timing out (2026-12-01 onward).
             if code == 124 and kind == "edit" and (left := sorted(f for f, t in touched(cwd).items() if before.get(f) != t)):
-                job["cause"] = "brief"
-                if level in ("heavy", "max"):
-                    with LOCK, file_lock():
-                        data = load()
-                        for x in data["accounts"]:
-                            if x["id"] == a["id"]:
-                                x["slow_day"] = today()
-                        save(data)
-                return (f"{relogin(relog)}frugal: {a['id']} timed out after changing {', '.join(left[:30])}, untested. "
-                        "Review that diff here, then finish it here or delegate the rest, saying what is already done.")
+                timeout_check = run_check(check, cwd) if check else None
+                if timeout_check is None or timeout_check[0] != 0:
+                    job["cause"] = "brief"
+                    if level in ("heavy", "max"):
+                        with LOCK, file_lock():
+                            data = load()
+                            for x in data["accounts"]:
+                                if x["id"] == a["id"]:
+                                    x["slow_day"] = today()
+                            save(data)
+                    return (f"{relogin(relog)}frugal: {a['id']} timed out after changing {', '.join(left[:30])}, untested. "
+                            "Review that diff here, then finish it here or delegate the rest, saying what is already done.")
+                code, out = 0, "The agent timed out, but the check passed."
         finally:
             with LOCK:
                 BUSY[a["id"]] -= 1
@@ -1488,7 +1492,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                 level = "heavy"  # bigger than its level: the next try gets a strong account and 20 minutes instead of another 10
             continue
         if check:
-            c, tail = run_check(check, cwd)
+            c, tail = timeout_check or run_check(check, cwd)
             if env_failure(c, tail):
                 return f"{notice}{do_here(check, c, tail, job)}\n\nChanges by {label}, untested:\n{out[:2000]}"
             if c != 0:
@@ -3279,7 +3283,7 @@ def selftest():
                 if "make it" in prompt:
                     Path(cwd, "made.txt").write_text(f"content-{len(runs)}\n" + "y" * says[1], encoding="utf-8")
                     os.utime(Path(cwd, "made.txt"), (len(runs), len(runs)))
-                return 0, "edited", ""
+                return says[2] if len(says) > 2 else (0, "edited", "")
 
             g.update(run_cli=edit_then_review, log_job=logged.append,
                      load=lambda: {"accounts": [{"id": "ed", "kind": "claude"}, {"id": "rv", "kind": "claude"}], "order_mode": "custom", "order": ["ed", "rv"]})
@@ -3313,6 +3317,20 @@ def selftest():
                 r = brief("change nothing", "edit", "exit 0", None, None, repo)
                 assert r.startswith("Done by ed") and r.endswith("\nNo file changed; the check already passed.") and "Review" not in r and len(runs) == 1, (r, runs)
                 assert INSTALL_RULE.strip() in CODEX_RULES and INSTALL_RULE.strip() in runs[0][1], runs[0][1]  # the Claude delegate's prompt and the short set
+                data = load()
+                g["load"] = lambda: data
+                says[:] = [(0, "ok", ""), 0, (124, "", "timed out")]
+                Path(repo, "made.txt").unlink()
+                runs.clear()
+                r = run_job("make it", {"kind": "edit", "level": "heavy", "check": "test -f made.txt && echo recovered"}, repo)
+                assert r.startswith("Done by ed") and "recovered" in r and "The agent timed out, but the check passed." in r and r.endswith("\nReview (light, rv): ok"), r
+                assert logged[-1]["status"] == "done" and "cause" not in logged[-1] and "timed out" in logged[-1]["result"] and "slow_day" not in data["accounts"][0], logged[-1]
+                runs.clear()
+                Path(repo, "made.txt").unlink()
+                r = run_job("make it", {"kind": "edit", "level": "heavy", "check": "exit 1"}, repo)
+                assert len(runs) == 1 and r.startswith("frugal: ed timed out after changing made.txt, untested.") and data["accounts"][0]["slow_day"] == today(), r
+                assert logged[-1]["status"] == "failed" and logged[-1]["cause"] == "brief", logged[-1]
+                says.pop()
                 g["load"] = lambda: {"accounts": [{"id": "ed", "kind": "claude"}]}  # no other account: the editor's reviews
                 Path(repo, "made.txt").unlink()
                 assert brief("make it", "edit", None, None, None, repo).endswith("\nReview (light, ed): ok")
