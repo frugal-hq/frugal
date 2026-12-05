@@ -5,7 +5,7 @@ One file, stdlib only, four roles:
   server.py hook-prompt     UserPromptSubmit hook: the delegation rule, then a one-line reminder
   server.py hook-pretool    PreToolUse hook: sends long explorations (shell reads too), long edit runs and subagents to delegate
   server.py hook-stop       Stop hook (Claude Desktop only): a side agent reads the session and may wake Claude with a heads-up
-  server.py list | plan <id> <free|basic|paid|auto> | add <claude|codex|grok> <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <day|week|month|quarter|year>] [--paid] | limit <id> <usd> <period> | limit <id> off | providers | training [off|all|some <id>...] | opencode-training <on|off> | remove <id> | login <id> | status <id> | login-command <id> | ranking | selftest
+  server.py list | plan <id> <free|basic|paid|auto> | add <claude|codex|grok> <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <day|week|month|quarter|year>] [--paid] | add <openrouter|deepseek> [<key>] | limit <id> <usd> <period> | limit <id> off | providers | training [off|all|some <id>...] | opencode-training <on|off> | remove <id> | login <id> | status <id> | login-command <id> | ranking | selftest
   server.py hook-gate       PreToolUse: wait for a free shell slot and RAM under the performance mode (no accounts required)
   server.py perf status | set <mode> | profile | reap [--kill]
 With no ready account, or FRUGAL_NO_ACCOUNTS set, delegate stays off and subagents run only from Opus or Fable, on Sonnet or Haiku.
@@ -638,6 +638,9 @@ TIERS = {}  # account id -> ((source file, mtime_ns), tier)
 PLAN_LABELS = {"free": "Free tier", "basic": "Basic", "paid": "Paid"}
 KEY_PLANS = {"openrouter": ("https://openrouter.ai/api/v1/key", "openrouter-key"),
              "deepseek": ("https://api.deepseek.com/user/balance", "deepseek-balance")}
+KEY_NAMES = {"openrouter": "OpenRouter", "deepseek": "DeepSeek"}
+# `add openrouter|deepseek` takes the newest DeepSeek Flash that calls tools, as gemini_flash does for Google.
+KEY_MODELS = {"openrouter": r"deepseek/deepseek-v[\d.]+-flash(-\d+)?", "deepseek": r"deepseek-(v[\d.]+-)?flash"}
 
 
 def read_plans():
@@ -2118,8 +2121,9 @@ def login(a):
 PENDING = []  # accounts to sign in once cli() is done: login() waits for the user, so it runs outside the file lock
 
 
-def read_key(what):
-    key = sys.stdin.readline().rstrip("\r\n")  # stdin, never argv: a command line is visible to every process
+def read_key(what, key=None):
+    if key is None:
+        key = sys.stdin.readline().rstrip("\r\n")  # stdin, never argv: a command line is visible to every process
     if not key or not key.isprintable() or any(c.isspace() for c in key):
         raise SystemExit(f"{what} must be non-empty printable text without spaces.")
     return key
@@ -2161,15 +2165,17 @@ def cli(args, *, locked=False):
     if args[:1] in ([], ["list"], ["ranking"], ["status"]):
         record_plans(data["accounts"], locked=locked)
     if args[:1] == ["list"] or not args:
-        rows = [f"{a['id']}: {a['kind']}{f" {a['model']}" if a.get('model') else ''}{' (off)' if not a.get('enabled', True) else ''}, used today {a.get('used', 0) if a.get('day') == today() else 0}"
+        plans = read_plans()
+        rows = [f"{a['id']}: {KEY_NAMES.get(a.get('provider'), a['kind'])}{f" {a['model']}" if a.get('model') else ''}{' (off)' if not a.get('enabled', True) else ''}, used today {a.get('used', 0) if a.get('day') == today() else 0}"
                 + ((f", ${spent(a):.2f} / ${a['spend_limit']:.2f} per {a['spend_period']}" if a.get("spend_limit") is not None
                     else f", ${spent(a):.2f} this month") if a["kind"] == "api" else "")
                 + ((", benched for errors" if a.get("bench_reason") == "errors" else ", config file unreadable" if a.get("bench_reason") == "config" else ", at its limit") if a.get("exhausted_until", 0) > time.time() else "")
                 + (f", blocked: {training_message(a)}" if blocked(a, data) else "")
-                + (f", {a['plan']} plan" if a.get("plan") in PLAN_TOP else "")
+                + (f", plan: {plans[a['id']]['label']}" if a.get("provider") in KEY_NAMES and a["id"] in plans
+                   else f", {a['plan']} plan" if a.get("plan") in PLAN_TOP else "")
                 + (f", logged out (run: login {a['id']})" if a.get("needs_login") else "") if a.get("kind") in RULES
                 else f"{a['id']} (unsupported kind {a.get('kind')}: remove it)" for a in data["accounts"]]
-        return "\n".join(rows) or "No secondary accounts. Add one with: add claude <id> | add codex <id> | add grok <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <period>] [--paid]"
+        return "\n".join(rows) or "No secondary accounts. Add one with: add claude <id> | add codex <id> | add grok <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <period>] [--paid] | add <openrouter|deepseek> <key>"
     if args == ["providers"]:  # Frugal Deck's and the skill's picker for add api: providers OpenCode can reach with a key, models that call tools
         rows = []
         for pid, p in catalog().items():
@@ -2219,6 +2225,10 @@ def cli(args, *, locked=False):
         if ok and a.pop("needs_login", None):
             save(data)  # Deck signs in in its own terminal; status puts that account back in the pool.
         return json.dumps({"id": a["id"], "kind": a["kind"], "installed": bool(which("agy" if a["kind"] == "antigravity" else agent(a["kind"]))), "loggedIn": ok})
+    key = None
+    if args[0] == "add" and len(args) in (2, 3) and args[1] in KEY_NAMES:  # an api account named after its provider
+        key = args[2] if len(args) == 3 else None
+        args = ["add", "api", args[1], args[1], None]  # no model: the provider's default
     if args[0] == "add" and len(args) >= 3 and args[1] in RULES and (len(args) == {"opencode": 4}.get(args[1], 3) or args[1] == "antigravity" and args[3:] == ["--paid"]
                                                                      or args[1] == "api" and len(args) >= 5 and api_flags(args[5:])):
         kind, aid = args[1], args[2]
@@ -2252,10 +2262,15 @@ def cli(args, *, locked=False):
             a["home"], a["paid"] = str(DIR / f"antigravity-{aid}"), "--paid" in args[3:]
             Path(a["home"]).mkdir(parents=True, exist_ok=True)
         elif kind == "api":
-            key, (provider, model), (limit, paid) = read_key("API key"), args[3:5], api_flags(args[5:])
+            key, (provider, model), (limit, paid) = read_key("API key", key), args[3:5], api_flags(args[5:])
             p = catalog().get(provider)
             if not p or not p.get("env"):
                 raise SystemExit(f"Unknown provider {provider}; list them with: providers")
+            if model is None:
+                found = [(m.get("release_date") or "", mid) for mid, m in (p.get("models") or {}).items() if m.get("tool_call") and re.fullmatch(KEY_MODELS[provider], mid)]
+                if not found:
+                    raise SystemExit(f"No default model for {provider}; use: add api <id> {provider} <model>")
+                model = max(found)[1]
             if not ((p.get("models") or {}).get(model) or {}).get("tool_call"):
                 raise SystemExit(f"{provider} has no model {model} that can call tools; list them with: providers")
             if paid and provider != "google":
@@ -2789,6 +2804,18 @@ def selftest():
             for aid in ("openrouter", "deepseek"):
                 cli(["remove", aid])
                 assert aid not in read_plans()
+            flash = {"openrouter": ("deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash:tee"), "deepseek": ("deepseek-v4-flash", "deepseek-v4-flash-vision-exp")}
+            g["catalog"] = lambda: {n: {"env": ["FRUGALTEST_PROV_KEY"], "models": {m: {"tool_call": True, "release_date": d} for m, d in zip(ms, ("2026-01-01", "2026-02-01"))}}
+                                    for n, ms in flash.items()}
+            for aid, label in (("openrouter", "OpenRouter"), ("deepseek", "DeepSeek")):
+                assert cli(["add", aid, "selftest-key"]) == f"Added {aid}."
+                added = next(a for a in load()["accounts"] if a["id"] == aid)
+                assert (added["kind"], added["provider"], added["model"]) == ("api", aid, f"{aid}/{flash[aid][0]}")
+                assert (Path(added["data_dir"]) / "key").read_text(encoding="utf-8") == "selftest-key\n"
+                record_plan(aid, "free", KEY_PLANS[aid][1])
+                row = next(r for r in cli(["list"]).splitlines() if r.startswith(f"{aid}: "))
+                assert row.startswith(f"{aid}: {label} {aid}/") and row.endswith(", plan: Free tier"), row
+                cli(["remove", aid])
             # CLI list under file_lock() must not re-acquire file_lock() or deadlock.
             PENDING.clear()
             list_err = []
@@ -2802,6 +2829,26 @@ def selftest():
             list_t.start()
             list_t.join(timeout=2)
             assert not list_t.is_alive() and not list_err, list_err
+            # add openrouter <key>: refresh plan outside lock; free tier picks newest tool_call :free model, paid/offline keeps default.
+            g["catalog"] = lambda: {"openrouter": {"env": ["FRUGALTEST_PROV_KEY"], "models": {
+                "deepseek/deepseek-v4.1-flash": {"tool_call": True, "release_date": "2026-01-01"},
+                "old/model:free": {"tool_call": True, "release_date": "2026-01-01"},
+                "new/model:free": {"tool_call": True, "release_date": "2026-03-01"},
+                "no-tools:free": {"tool_call": False, "release_date": "2026-04-01"},
+            }}}
+            for free_tier, http_fn, expected_model in (
+                (True, plan_endpoint, "openrouter/new/model:free"),
+                (False, plan_endpoint, "openrouter/deepseek/deepseek-v4.1-flash"),
+                (False, offline, "openrouter/deepseek/deepseek-v4.1-flash"),
+            ):
+                responses["https://openrouter.ai/api/v1/key"]["data"]["is_free_tier"] = free_tier
+                urllib.request.urlopen = http_fn
+                PENDING.clear()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    run_cli_command(["add", "openrouter", "selftest-key"])
+                added = next(a for a in load()["accounts"] if a["id"] == "openrouter")
+                assert added["model"] == expected_model, (free_tier, added["model"])
+                cli(["remove", "openrouter"])
             urllib.request.urlopen = offline
             g["catalog"] = lambda: {**stub, **google}
             sys.stdin = io.StringIO("gk\n")
@@ -3488,7 +3535,19 @@ def run_cli_command(cmd):
         print(cli(cmd, locked=True), flush=True)
     for a in PENDING:
         print(login(a))
-        refresh_key_plan(a, force=cmd[0] == "add")
+        if refresh_key_plan(a, force=cmd[0] == "add") == "free" and cmd[:2] == ["add", "openrouter"]:
+            found = [(m.get("release_date") or "", mid)
+                     for mid, m in ((catalog().get("openrouter") or {}).get("models") or {}).items()
+                     if m.get("tool_call") and mid.endswith(":free")]
+            if found:
+                model = f"openrouter/{max(found)[1]}"
+                with file_lock():
+                    data = load()
+                    for x in data["accounts"]:
+                        if x["id"] == a["id"]:
+                            x["model"] = a["model"] = model
+                            save(data)
+                            break
         record_plans([a])
     if cmd[0] == "add" and PENDING:
         a = PENDING[-1]
