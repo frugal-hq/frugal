@@ -11,7 +11,7 @@ One file, stdlib only, four roles:
 With no ready account, or FRUGAL_NO_ACCOUNTS set, delegate stays off and subagents run only from Opus or Fable, on Sonnet or Haiku.
 Performance modes are separate: they apply with no accounts, from ~/.frugal/performance.json (missing means balanced).
 """
-import base64, concurrent.futures, contextlib, datetime, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, tomllib, traceback, urllib.request
+import base64, concurrent.futures, contextlib, datetime, hashlib, http.client, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, tomllib, traceback, urllib.request
 from pathlib import Path
 
 import perf
@@ -196,13 +196,20 @@ def file_lock():
 
 
 def save(data):
-    DIR.mkdir(exist_ok=True)
-    tmp = FILE.with_suffix(f".{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(data, indent=2))
-        f.flush()
-        os.fsync(f.fileno())  # without it a crash left accounts.json as 4694 null bytes (2026-11-30): replace landed, data did not
-    os.replace(tmp, FILE)  # atomic, so parallel sessions never leave a half-written file
+    write_json(FILE, data)
+
+
+def write_json(path, data):
+    path.parent.mkdir(exist_ok=True)
+    f = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent, suffix=".tmp", delete=False)
+    try:
+        with f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())  # without it a crash left accounts.json as 4694 null bytes (2026-11-30): replace landed, data did not
+        os.replace(f.name, path)  # atomic, so parallel sessions never leave a half-written file
+    finally:
+        Path(f.name).unlink(missing_ok=True)
 
 
 def today():
@@ -454,6 +461,8 @@ def list_tools(conf, cwd=None):
     finally:
         if proc:
             kill_tree(proc)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=5)  # the child can still hold its working directory on Windows
 
 
 def cached_tools(name, tools=None):
@@ -623,39 +632,173 @@ def ranked(accounts, data, kind=None):
 PLAN_TOP = {"free": "standard", "basic": "heavy", "paid": "max"}
 CLAUDE_PLANS = {"pro": "basic", "max": "paid", "team": "paid", "enterprise": "paid"}
 CODEX_PLANS = {"free": "free", "plus": "basic", "pro": "paid", "team": "paid", "business": "paid", "enterprise": "paid", "edu": "paid"}
+GROK_PLANS = {"free": "free", "heavy": "paid"}  # substring of subscription_tier or its display name; any other plan is basic
 PLAN_HOME = HOME
-TIERS = {}
+TIERS = {}  # account id -> ((source file, mtime_ns), tier)
+PLAN_LABELS = {"free": "Free tier", "basic": "Basic", "paid": "Paid"}
+KEY_PLANS = {"openrouter": ("https://openrouter.ai/api/v1/key", "openrouter-key"),
+             "deepseek": ("https://api.deepseek.com/user/balance", "deepseek-balance")}
+
+
+def read_plans():
+    data = read_json(DIR / "plans.json")
+    return data if isinstance(data, dict) else {}
+
+
+def record_plan(aid, t=None, source=None, *, checked=None, previous=None, locked=False):
+    with contextlib.nullcontext() if locked else file_lock():
+        plans = read_plans()
+        old = plans.get(aid) or {}
+        if t is None:
+            if aid in plans:
+                del plans[aid]
+                write_json(DIR / "plans.json", plans)
+            return
+        if previous is not None and old != previous:
+            return old.get("tier", t)  # another process updated the account during the check
+        label = "Credits" if source == "deepseek-balance" and t == "paid" else PLAN_LABELS[t]
+        entry = {"tier": t, "label": label, "source": source}
+        if checked is None and all(old.get(k) == v for k, v in entry.items()) and isinstance(old.get("checked"), (int, float)):
+            return t
+        plans[aid] = {**entry, "checked": time.time() if checked is None else checked}
+        write_json(DIR / "plans.json", plans)
+        if (before := old.get("tier")) in PLAN_TOP and before != t:
+            print(f"frugal: {aid} plan changed: {before} -> {t}", file=sys.stderr)
+        return t
+
+
+def key_tier(a, url):
+    key = api_key(a)
+    if not key:
+        return None
+    req = urllib.request.Request(url)
+    req.add_unredirected_header("Authorization", f"Bearer {key}")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+        if a["provider"] == "openrouter":
+            free = data["data"]["is_free_tier"]
+            return ("free" if free else "paid") if isinstance(free, bool) else None
+        balances = data["balance_infos"]
+        if isinstance(balances, list):
+            return "paid" if any(float(b["topped_up_balance"]) > 0 for b in balances) else "free"
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        pass  # keep the last plan when the key endpoint fails
+
+
+def refresh_key_plan(a, *, force=False):
+    if a.get("kind") != "api" or a.get("provider") not in KEY_PLANS or a.get("plan") in PLAN_TOP:
+        return None
+    url, source = KEY_PLANS[a["provider"]]
+    old = read_plans().get(a["id"]) or {}
+    if old.get("source") == source and old.get("tier") in PLAN_TOP:
+        checked = old.get("checked")
+        if not force and isinstance(checked, (int, float)) and time.time() - checked <= 24 * HOUR:
+            return old["tier"]
+        fallback = old["tier"]
+    else:
+        fallback = "paid"
+    t = key_tier(a, url)
+    if t is None:
+        return fallback
+    return record_plan(a["id"], t, source, checked=time.time(), previous=old)
+
+
+def refresh_key_plans(accounts):
+    plans, now, stale = read_plans(), time.time(), []
+    for a in accounts:
+        if a.get("kind") != "api" or a.get("provider") not in KEY_PLANS or a.get("plan") in PLAN_TOP:
+            continue
+        _, source = KEY_PLANS[a["provider"]]
+        old = plans.get(a["id"]) or {}
+        checked = old.get("checked")
+        if not (old.get("source") == source and old.get("tier") in PLAN_TOP and isinstance(checked, (int, float)) and now - checked <= 24 * HOUR):
+            stale.append(a)
+    if len(stale) == 1:
+        refresh_key_plan(stale[0], force=True)
+    elif len(stale) > 1:
+        with concurrent.futures.ThreadPoolExecutor(len(stale)) as ex:
+            list(ex.map(lambda a: refresh_key_plan(a, force=True), stale))
 
 
 def tier(a):
-    """free, basic or paid: a["plan"] if set, else read from the login (Claude, Codex), --paid (Antigravity, api) or the model (OpenCode)."""
-    if a.get("plan") in PLAN_TOP:
-        return a["plan"]
-    kind = a["kind"]
-    if kind == "antigravity" or kind == "api" and a.get("provider") == "google":  # other api keys bill per token: paid
-        return "paid" if a.get("paid") else "free"
+    """The effective plan. Reads only, so it is safe under LOCK; record_plans publishes it."""
+    return plan_of(a)[0]
+
+
+def plan_of(a):
+    """(plan, plans.json source, entry it came from); a None source means only a key check publishes it."""
+    aid, kind = a["id"], a["kind"]
+    provider = a.get("provider") if kind == "api" else None
+    manual = a.get("plan")
+    if provider == "google":
+        old = read_plans().get(aid) or {}
+        detected_free = old.get("source") == "google-429"
+        t = manual if manual in PLAN_TOP else "paid" if a.get("paid") and not detected_free else "free"
+        return t, "google-429" if detected_free else "flag", old
+    if manual in PLAN_TOP:
+        return manual, "flag", None
+    if provider in KEY_PLANS:
+        _, source = KEY_PLANS[provider]
+        old = read_plans().get(aid) or {}
+        return old["tier"] if old.get("source") == source and old.get("tier") in PLAN_TOP else "paid", None, None
+    if kind == "antigravity":
+        return "paid" if a.get("paid") else "free", "flag", None
     if kind == "opencode":
         m = (a.get("model") or "").lower()
-        return "free" if m.endswith(("-free", ":free")) or m.startswith("opencode/") and any(t in m for t in TRAINING_MODELS) else "paid"
-    if kind not in ("claude", "codex"):
-        return "paid"
-    if a["id"] not in TIERS:
-        try:  # an unreadable login never blocks an account
-            if kind == "claude":
-                sub = json.loads((Path(a.get("config_dir") or PLAN_HOME / ".claude") / ".credentials.json").read_text(encoding="utf-8")).get("claudeAiOauth", {}).get("subscriptionType")
-                TIERS[a["id"]] = CLAUDE_PLANS.get(sub, "free" if sub in (None, "free") else "paid")
-            else:
-                body = json.loads((Path(a.get("home") or PLAN_HOME / ".codex") / "auth.json").read_text(encoding="utf-8"))["tokens"]["id_token"].split(".")[1]
-                claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-                TIERS[a["id"]] = CODEX_PLANS.get(claims["https://api.openai.com/auth"]["chatgpt_plan_type"], "paid")
-        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
-            TIERS[a["id"]] = "paid"
-    return TIERS[a["id"]]
+        t = "free" if m.endswith(("-free", ":free")) or m.startswith("opencode/") and any(t in m for t in TRAINING_MODELS) else "paid"
+        return t, "model", None
+    if kind not in ("claude", "codex", "grok"):
+        return "paid", "flag", None
+    return login_tier(a), "login", None
+
+
+def record_plans(accounts, *, locked=False):
+    """Publish plans.json for Frugal Deck. Writes under file_lock, so never call it holding LOCK."""
+    for a in accounts:
+        if a.get("kind") in RULES:
+            t, source, old = plan_of(a)
+            if source:
+                record_plan(a["id"], t, source, previous=old, locked=locked)
+
+
+def login_tier(a):
+    kind = a["kind"]
+    if kind == "claude":
+        src = Path(a.get("config_dir") or PLAN_HOME / ".claude") / ".credentials.json"
+    elif kind == "codex":
+        src = Path(a.get("home") or PLAN_HOME / ".codex") / "auth.json"
+    else:
+        src = Path(a.get("home") or os.environ.get("GROK_HOME") or PLAN_HOME / ".grok") / "settings_cache.json"
+    try:
+        key = (str(src), src.stat().st_mtime_ns)
+    except OSError:
+        key = (str(src), None)
+    old = TIERS.get(a["id"])
+    if old and old[0] == key:
+        return old[1]
+    try:  # an unreadable login never blocks an account
+        if kind == "claude":
+            sub = json.loads(src.read_text(encoding="utf-8")).get("claudeAiOauth", {}).get("subscriptionType")
+            t = CLAUDE_PLANS.get(sub, "free" if sub in (None, "free") else "paid")
+        elif kind == "codex":
+            body = json.loads(src.read_text(encoding="utf-8"))["tokens"]["id_token"].split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+            t = CODEX_PLANS.get(claims["https://api.openai.com/auth"]["chatgpt_plan_type"], "paid")
+        else:
+            s = json.loads(json.loads(src.read_text(encoding="utf-8"))["payload"])["settings"]
+            v = str(s.get("subscription_tier") or s.get("subscription_tier_display") or "").strip().lower()
+            t = next((p for k, p in GROK_PLANS.items() if k in v), "basic") if v else "paid"
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        t = "paid"
+    TIERS[a["id"]] = key, t
+    return t
 
 
 def top(a):
     """Top level an account runs. Free OpenCode finished 0/7 real edits since 12-01: searches only."""
-    return "light" if a["kind"] == "opencode" and tier(a) == "free" else PLAN_TOP[tier(a)]
+    t = tier(a)
+    return "light" if a["kind"] == "opencode" and t == "free" else PLAN_TOP[t]
 
 
 def too_light(a, level):
@@ -725,7 +868,9 @@ def codex_mcp(a=None):
 
 def may_train(a):
     m = (a.get("model") or "").lower()
-    return (a["kind"] == "antigravity" and not a.get("paid") or a["kind"] == "api" and a.get("provider") == "google" and not a.get("paid")
+    return (a["kind"] == "antigravity" and not a.get("paid")
+            or a["kind"] == "api" and a.get("provider") == "google"
+            and (not a.get("paid") or (read_plans().get(a["id"]) or {}).get("source") == "google-429")
             or a["kind"] == "opencode" and m.startswith("opencode/") and any(t in m for t in TRAINING_MODELS))
 
 
@@ -1172,6 +1317,9 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         return f"{reply}\n{review(task, changed, a['id'], cwd, mcp)}" if changed else reply + ("\nNo file changed; the check already passed." if kind == "edit" and check else "")
 
     while spent < MAX_TRIES and not (reviewing and tried):
+        accounts = load()["accounts"]
+        refresh_key_plans(accounts)
+        record_plans(accounts)
         with LOCK:
             data = load()
             # A heads-up note carries the session transcript, which never goes to Grok or OpenCode.
@@ -1253,23 +1401,33 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             if mcp_file:
                 os.unlink(mcp_file)
         cost = job.get("cost", 0)
+        raw_reply = out + "\n" + err
         out, err = cli_reply(agent(a["kind"]), out, err, job)
         cost = job.get("cost", 0) - cost  # this try's cost: job's adds up every try, on any account
         model = job.get("model")  # grok names its model only in its output
+        api_error = raw_reply if a["kind"] == "api" and (code != 0 or not out) else ""
+        api_limit = bool(api_error and (LIMIT.search(api_error) or re.search(r"\b402\b|payment required|limit exceeded|insufficient (?:credits|balance)", api_error, re.I)))
+        refresh_plan = google_free = None
         with LOCK, file_lock():
             data = load()
             for x in data["accounts"]:
                 if x["id"] == a["id"]:
                     if x["kind"] == "api" and cost:
                         add_spend(x, cost)
+                    if api_limit and x.get("provider") == a.get("provider"):
+                        if x.get("provider") in KEY_PLANS:
+                            refresh_plan = x
+                        elif x.get("provider") == "google" and re.search(r"\b429\b", api_error) and "free_tier" in api_error.lower():
+                            manual = x.get("plan")
+                            google_free = x["id"], manual if manual in PLAN_TOP else "free"
                     if code != 0 and AUTH.search(out + err):
                         x["needs_login"] = True
                         relog.append(a["id"])
                     elif code != 0 and CONFIG.search(out + err):
                         x["exhausted_until"] = time.time() + HOUR
                         x["bench_reason"] = "config"
-                    elif code != 0 and LIMIT.search(out + err):
-                        x["exhausted_until"] = limit_until(out + err)
+                    elif api_limit or code != 0 and LIMIT.search(out + err):
+                        x["exhausted_until"] = limit_until(api_error or out + err)
                         x["bench_reason"] = "limit"
                     else:
                         # GLM and crouton OpenCode models failed 33 times in two weeks with the same "Unexpected server error",
@@ -1289,6 +1447,10 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                         x["used"] = (x.get("used", 0) if x.get("day") == today() else 0) + 1
                         x["day"] = today()
             save(data)
+        if google_free:
+            record_plan(*google_free, "google-429")
+        if refresh_plan is not None:
+            refresh_key_plan(refresh_plan, force=True)
         notice = relogin(relog)
         label = f"{name(a['id'])} ({', '.join(filter(None, [model, f'{eff} effort' if eff else None]))})"
         if code != 0 or not out:
@@ -1846,6 +2008,13 @@ def account_env(a):
     return {"CLAUDE_CONFIG_DIR": a["config_dir"]} if a.get("config_dir") else {"XDG_DATA_HOME": a["data_dir"]} if a.get("data_dir") else {}
 
 
+def api_key(a):
+    try:
+        return (Path(a["data_dir"]) / "key").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError, KeyError):
+        return ""
+
+
 def child_env(a, extra=None):
     # The main account uses the default folder, so its delegate drops the CLAUDE_CONFIG_DIR this session may run with.
     env = {**os.environ, **(extra or {}), **account_env(a)}
@@ -1853,11 +2022,8 @@ def child_env(a, extra=None):
         names = catalog()[a["provider"]]["env"]
         for n in names:
             env.pop(n, None)  # never use the parent's key
-        try:
-            if (key := (Path(a["data_dir"]) / "key").read_text(encoding="utf-8").strip()):
-                env.update(dict.fromkeys(names, key))  # every name the provider lists: OpenCode reads them in its own order
-        except OSError:
-            pass
+        if key := api_key(a):
+            env.update(dict.fromkeys(names, key))  # every name the provider lists: OpenCode reads them in its own order
     if env.get("CLAUDE_CONFIG_DIR") and same(env["CLAUDE_CONFIG_DIR"]) == same(HOME / ".claude"):
         del env["CLAUDE_CONFIG_DIR"]
     return env
@@ -1884,10 +2050,7 @@ def logged_in(a):
         except OSError:
             return False, None
     if a["kind"] == "api":
-        try:
-            return bool((Path(a["data_dir"]) / "key").read_text(encoding="utf-8").strip()), None
-        except OSError:
-            return False, None
+        return bool(api_key(a)), None
     if a["kind"] in ("grok", "opencode"):
         auth = read_json(Path(a["data_dir"]) / "opencode" / "auth.json" if a["kind"] == "opencode"
                          else Path(a.get("home") or os.environ.get("GROK_HOME") or HOME / ".grok") / "auth.json")
@@ -1992,8 +2155,11 @@ def api_flags(rest):
     return limit, paid
 
 
-def cli(args):
+def cli(args, *, locked=False):
+    locked = locked or bool(getattr(HELD, "n", 0))
     data = load()
+    if args[:1] in ([], ["list"], ["ranking"], ["status"]):
+        record_plans(data["accounts"], locked=locked)
     if args[:1] == ["list"] or not args:
         rows = [f"{a['id']}: {a['kind']}{f" {a['model']}" if a.get('model') else ''}{' (off)' if not a.get('enabled', True) else ''}, used today {a.get('used', 0) if a.get('day') == today() else 0}"
                 + ((f", ${spent(a):.2f} / ${a['spend_limit']:.2f} per {a['spend_period']}" if a.get("spend_limit") is not None
@@ -2035,6 +2201,7 @@ def cli(args):
             a["plan"] = args[2]
         save(data)
         TIERS.pop(a["id"], None)
+        record_plans([a], locked=locked)
         return f"{a['id']}: {tier(a)} plan" + (" (detected)." if args[2] == "auto" else ".")
     if args == ["ranking"]:  # Frugal Deck's order panel
         stats, mode = job_stats(), "custom" if data.get("order_mode") == "custom" else "recommended"
@@ -2107,6 +2274,8 @@ def cli(args):
             a["needs_login"] = True  # out of the pool until login() confirms it
         data["accounts"] = [x for x in data["accounts"] if x["id"] != aid] + [a]
         save(data)
+        if a.get("provider") == "google" and a["paid"]:
+            record_plan(aid, "paid", "flag", locked=locked)  # re-adding with --paid clears a prior google-429 detection
         PENDING.append(a)
         return f"Added {aid}." + (f" Blocked: {training_message(a)}." if blocked(a, data) else "")
     if args[0] == "opencode-training" and args[1:] in (["on"], ["off"]):  # the old command
@@ -2129,6 +2298,7 @@ def cli(args):
     if args[0] == "remove" and len(args) == 2:
         data["accounts"] = [a for a in data["accounts"] if a["id"] != args[1]]
         save(data)
+        record_plan(args[1], locked=locked)
         return f"Removed {args[1]}."
     if args[0] == "login" and len(args) == 2:
         a = next((a for a in data["accounts"] if a["id"] == args[1]), None)
@@ -2162,8 +2332,43 @@ def selftest():
         assert tier(login("claude", None, "cl-nosub")) == "free" and tier(nocred) == "paid"
         assert [tier(cx[s]) for s in ("free", "plus", "pro")] == ["free", "basic", "paid"] and tier({"id": "cx-none", "kind": "codex", "home": td}) == "paid"
         assert tier({"id": "o", "kind": "opencode", "model": "opencode/glm-5.3-flash-free"}) == "free" and tier({"id": "o2", "kind": "opencode", "model": "anthropic/x"}) == "paid"
-        assert tier({"id": "g", "kind": "grok"}) == "paid" and tier({"id": "g2", "kind": "grok", "plan": "free"}) == "free" and tier({**cl["max"], "plan": "free"}) == "free"
+        assert tier({"id": "g", "kind": "grok", "home": td}) == "paid" and tier({"id": "g2", "kind": "grok", "plan": "free"}) == "free" and tier({**cl["max"], "plan": "free"}) == "free"
+        def grok(aid, tier_v, display):
+            d = Path(td) / aid
+            d.mkdir()
+            (d / "settings_cache.json").write_text(json.dumps({"payload": json.dumps({"settings": {"subscription_tier": tier_v, "subscription_tier_display": display}})}), encoding="utf-8")
+            return {"id": aid, "kind": "grok", "home": str(d)}
+        assert [tier(grok(i, t, d)) for i, t, d in (("gk-free", None, "Free"), ("gk-super", None, "SuperGrok"), ("gk-heavy", "SuperGrokHeavy", "SuperGrok Heavy"))] == ["free", "basic", "paid"]
+        up = cl["pro"]
+        assert tier(up) == "basic"
+        cred = Path(up["config_dir"]) / ".credentials.json"
+        cred.write_text(json.dumps({"claudeAiOauth": {"subscriptionType": "max"}}), encoding="utf-8")
+        os.utime(cred, ns=(cred.stat().st_atime_ns, cred.stat().st_mtime_ns + 10**9))
+        assert tier(up) == "paid"
+        cred.write_text(json.dumps({"claudeAiOauth": {"subscriptionType": "pro"}}), encoding="utf-8")
+        os.utime(cred, ns=(cred.stat().st_atime_ns, cred.stat().st_mtime_ns + 2 * 10**9))
+        assert tier(up) == "basic"
         assert tier({"id": "ag", "kind": "antigravity"}) == "free" and tier({"id": "ag", "kind": "antigravity", "paid": True}) == "paid"
+        record_plans([cl["pro"], cx["plus"], {"id": "gk-heavy", "kind": "grok", "home": str(Path(td) / "gk-heavy")}, {"id": "g2", "kind": "grok", "plan": "free"},
+                      {"id": "o", "kind": "opencode", "model": "opencode/glm-5.3-flash-free"}, {"id": "ag", "kind": "antigravity", "paid": True}])
+        plans = read_plans()
+        assert {aid: (plans[aid]["tier"], plans[aid]["source"]) for aid in ("cl-pro", "cx-plus", "gk-heavy", "g2", "o", "ag")} == {
+            "cl-pro": ("basic", "login"), "cx-plus": ("basic", "login"), "gk-heavy": ("paid", "login"),
+            "g2": ("free", "flag"), "o": ("free", "model"), "ag": ("paid", "flag")}
+        mtime = (DIR / "plans.json").stat().st_mtime_ns
+        record_plans([up])
+        assert read_plans() == plans and (DIR / "plans.json").stat().st_mtime_ns == mtime
+
+        def no_write(*args, **kwargs):
+            raise AssertionError("tier() must not write plans.json")
+        saved_writers = {n: globals()[n] for n in ("record_plan", "write_json")}
+        globals().update(dict.fromkeys(saved_writers, no_write))
+        try:
+            for a in (up, cx["free"], {"id": "n", "kind": "antigravity"}, {"id": "n", "kind": "opencode"}, {"id": "n", "kind": "grok", "plan": "free"},
+                      *({"id": "n", "kind": "api", "provider": p} for p in ("google", "prov", *KEY_PLANS))):
+                assert tier(a) in PLAN_TOP
+        finally:
+            globals().update(saved_writers)
         pro, plus, free_c = cl["pro"], cx["plus"], cl["free"]
         ids = lambda accs, lv: [a["id"] for a in order(accs, {}, lv)]
         assert ids([free_c, pro, cl["max"]], "standard") == ["cl-free", "cl-pro", "cl-max"] or set(ids([free_c, pro, cl["max"]], "standard")) == {"cl-free", "cl-pro", "cl-max"}
@@ -2309,7 +2514,7 @@ def selftest():
     # New providers and Deck commands stay isolated from the machine's accounts and keys.
     import io
     g = globals()
-    keys = ("GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "FRUGALTEST_PROV_KEY", "FRUGALTEST_PROV_ALT")
+    keys = (ONLY, "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "FRUGALTEST_PROV_KEY", "FRUGALTEST_PROV_ALT")
     real = {k: g[k] for k in ("DIR", "FILE", "PENDING", "AGY_MODELS", "run_tree", "catalog", "CATALOG_DOWN")}
     saved_which, saved_run, saved_stdin, saved_urlopen = shutil.which, subprocess.run, sys.stdin, urllib.request.urlopen
     saved_keys = {k: os.environ.get(k) for k in keys}
@@ -2508,6 +2713,97 @@ def selftest():
                 assert cli(["add", "api", f"gp{i}", "google", "gemini-3.8-flash", *flags]) == f"Added gp{i}."
                 gp = next(a for a in load()["accounts"] if a["id"] == f"gp{i}")
                 assert gp["paid"] is True and gp["spend_limit"] == 5.0 and gp["spend_period"] == "day" and not blocked(gp, load())
+            providers = {name: {"env": ["FRUGALTEST_PROV_KEY"], "models": {"m": {"tool_call": True}}} for name in KEY_PLANS}
+            g["catalog"] = lambda: {**stub, **google, **providers}
+            balances = [{"topped_up_balance": "0.00", "granted_balance": "10.00"}]
+            responses = {"https://openrouter.ai/api/v1/key": {"data": {"is_free_tier": True}},
+                         "https://api.deepseek.com/user/balance": {"balance_infos": balances}}
+            checks = []
+
+            def plan_endpoint(req, timeout):
+                assert req.get_method() == "GET" and req.get_header("Authorization") == "Bearer selftest-key" and timeout == 10
+                checks.append(req.full_url)
+                return io.BytesIO(json.dumps(responses[req.full_url]).encode())
+
+            urllib.request.urlopen = plan_endpoint
+            for provider, (url, source) in KEY_PLANS.items():
+                sys.stdin = io.StringIO("selftest-key\n")
+                cli(["add", "api", provider, provider, "m"])
+                assert refresh_key_plan(PENDING[-1]) == "free" and tier(PENDING[-1]) == "free" and checks[-1] == url
+                entry = read_plans()[provider]
+                assert entry == {"tier": "free", "label": "Free tier", "source": source, "checked": entry["checked"]}
+                assert time.time() - 60 < entry["checked"] <= time.time()
+                assert refresh_key_plan(PENDING[-1]) == "free" and tier(PENDING[-1]) == "free" and checks.count(url) == 1
+            urllib.request.urlopen = offline
+            assert refresh_key_plan(PENDING[-1], force=True) == "free" and tier(PENDING[-1]) == "free" and read_plans()["deepseek"]["tier"] == "free" and fetches[-1] == 10
+            assert tier({**PENDING[-1], "id": "no-plan"}) == "paid"
+            assert refresh_key_plan({**PENDING[-1], "id": "no-plan"}) == "paid" and "no-plan" not in read_plans()
+            responses["https://openrouter.ai/api/v1/key"]["data"]["is_free_tier"] = False
+            balances.append({"topped_up_balance": "0.01"})
+            plans = read_plans()
+            plans["deepseek"]["checked"] -= 25 * HOUR
+            saved_checked = plans["deepseek"]["checked"]
+            write_json(DIR / "plans.json", plans)
+            def no_http(*args, **kwargs):
+                raise AssertionError("tier() must not make HTTP calls")
+            urllib.request.urlopen = no_http
+            assert tier(PENDING[-1]) == "free"
+            urllib.request.urlopen = offline
+            refresh_key_plans(load()["accounts"])
+            assert read_plans()["deepseek"]["checked"] == saved_checked and tier(PENDING[-1]) == "free"
+            urllib.request.urlopen = plan_endpoint
+            refresh_key_plans(load()["accounts"])
+            assert checks.count("https://api.deepseek.com/user/balance") == 2 and tier(PENDING[-1]) == "paid" and read_plans()["deepseek"]["label"] == "Credits"
+
+            saved_cli = g["run_cli"]
+            saved_only = os.environ.get(ONLY)
+            try:
+                output = io.StringIO()
+                os.environ[ONLY] = "openrouter"
+                g["run_cli"] = lambda *args: (1, "", "HTTP 402")
+                with contextlib.redirect_stderr(output):
+                    brief("look", "search", None, "light", None, ".")
+                assert output.getvalue() == "frugal: openrouter plan changed: free -> paid\n"
+                assert checks.count("https://openrouter.ai/api/v1/key") == 2 and read_plans()["openrouter"]["tier"] == "paid"
+                os.environ[ONLY] = "gp1"
+                error = '{"type":"error","error":{"statusCode":429,"quotaMetric":"generate_content_free_tier_requests"}}'
+                g["run_cli"] = lambda *args: (0, error, "request failed")
+                with contextlib.redirect_stderr(output):
+                    brief("look", "search", None, "light", None, ".")
+                assert output.getvalue().endswith("frugal: gp1 plan changed: paid -> free\n")
+                assert tier(gp) == "free" and read_plans()["gp1"]["source"] == "google-429" and blocked(gp, load())
+                sys.stdin = io.StringIO("gk\n")
+                with contextlib.redirect_stderr(output):
+                    assert cli(["add", "api", "gp1", "google", "gemini-3.8-flash", "--paid"]) == "Added gp1."
+                assert output.getvalue().endswith("frugal: gp1 plan changed: free -> paid\n")
+                assert tier(PENDING[-1]) == "paid" and read_plans()["gp1"]["source"] == "flag"
+            finally:
+                g["run_cli"] = saved_cli
+                os.environ.pop(ONLY, None) if saved_only is None else os.environ.update({ONLY: saved_only})
+
+            urllib.request.urlopen = offline
+            deepseek = next(a for a in load()["accounts"] if a["id"] == "deepseek")
+            with contextlib.redirect_stderr(io.StringIO()):
+                assert tier({**deepseek, "plan": "basic"}) == "basic"
+            assert "selftest-key" not in (DIR / "plans.json").read_text(encoding="utf-8")
+            for aid in ("openrouter", "deepseek"):
+                cli(["remove", aid])
+                assert aid not in read_plans()
+            # CLI list under file_lock() must not re-acquire file_lock() or deadlock.
+            PENDING.clear()
+            list_err = []
+            def run_list_cli():
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        run_cli_command(["list"])
+                except BaseException as e:
+                    list_err.append(e)
+            list_t = threading.Thread(target=run_list_cli)
+            list_t.start()
+            list_t.join(timeout=2)
+            assert not list_t.is_alive() and not list_err, list_err
+            urllib.request.urlopen = offline
+            g["catalog"] = lambda: {**stub, **google}
             sys.stdin = io.StringIO("gk\n")
             assert "Blocked: Google trains on free-tier API traffic" in cli(["add", "api", "gu", "google", "gemini-3.8-flash"])
             gu = next(a for a in load()["accounts"] if a["id"] == "gu")
@@ -3187,6 +3483,18 @@ def selftest():
     return "selftest ok"
 
 
+def run_cli_command(cmd):
+    with file_lock():
+        print(cli(cmd, locked=True), flush=True)
+    for a in PENDING:
+        print(login(a))
+        refresh_key_plan(a, force=cmd[0] == "add")
+        record_plans([a])
+    if cmd[0] == "add" and PENDING:
+        a = PENDING[-1]
+        print(json.dumps({"ok": True, "id": a["id"], "kind": a["kind"], "loggedIn": logged_in(a)[0]}))
+
+
 if __name__ == "__main__":
     # Windows pipes default to the ANSI code page: a brief with ” or Á closed the server ("Connection closed") and garbled every other accent.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
@@ -3233,10 +3541,4 @@ if __name__ == "__main__":
         finally:
             DIR, FILE, HEADS_UP, JOBS = saved_paths
     else:
-        with file_lock():
-            print(cli(cmd), flush=True)
-        for a in PENDING:
-            print(login(a))
-        if cmd[0] == "add" and PENDING:
-            a = PENDING[-1]
-            print(json.dumps({"ok": True, "id": a["id"], "kind": a["kind"], "loggedIn": logged_in(a)[0]}))
+        run_cli_command(cmd)
