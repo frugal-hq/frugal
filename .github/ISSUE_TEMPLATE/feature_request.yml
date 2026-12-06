@@ -1,0 +1,62 @@
+name: Feature request
+description: Suggest a change to frugal.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or costly today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - skill (/frugal rules, modules)
+        - hooks
+        - accounts-delegate (secondary accounts, delegate)
+        - bench
+        - docs
+        - other
+    validations:
+      required: true
+  - type: dropdown
+    id: cost
+    attributes:
+      label: Does it cost tokens or context?
+      description: frugal exists to keep context small. Every call re-reads it.
+      options:
+        - No, nothing is added to the prompt or context
+        - It adds context only when a task needs it
+        - It adds to every session or call
+        - It saves tokens or cost
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: cost_detail
+    attributes:
+      label: Token or context detail
+      description: Estimated size, where it loads, and any numbers you measured.
+  - type: dropdown
+    id: pr
+    attributes:
+      label: Would you send a PR?
+      options:
+        - "Yes"
+        - "Maybe, with guidance"
+        - "No"
+    validations:
+      required: true

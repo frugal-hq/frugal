@@ -447,6 +447,10 @@ Frugal detects more account plans by itself and adds OpenRouter and DeepSeek key
 
 Full notes for every version are in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## Contributing
+
+Bug reports, feature requests, questions, benchmark results and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licenses
 
 frugal is MIT (see `LICENSE`). `humanizer` keeps its own MIT `LICENSE` file in its folder. `bench/ponytail_agentic` is ponytail's benchmark, MIT (see `LICENSE.ponytail`).

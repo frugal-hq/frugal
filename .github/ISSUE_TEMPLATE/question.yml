@@ -1,0 +1,28 @@
+name: Question
+description: Ask how frugal works or how to use it.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you already tried or read
+      description: README sections, docs/ACCOUNTS.md, BENCHMARKS.md, commands you ran.
+  - type: input
+    id: frugal_version
+    attributes:
+      label: frugal version
+      description: "`version` in the installed plugin's `.claude-plugin/plugin.json`."
+      placeholder: "1.1.3"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Claude Code version, model, OS, and whether you use secondary accounts (provider kinds only). Never emails or keys.
