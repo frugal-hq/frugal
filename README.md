@@ -10,7 +10,7 @@
 <p align="center">A low-token working mode for Claude Code.</p>
 
 <p align="center">
-  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.3-blue" alt="Version 1.1.3"></a>
+  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.4-blue" alt="Version 1.1.4"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/frugal-hq/frugal" alt="License: MIT"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin"></a>
 </p>
@@ -58,6 +58,7 @@ frugal covers what caveman and ponytail do. If they are enabled, disable them: t
 - **Small code that keeps quality.** It reuses what the project has, fixes the root cause and adds one runnable check. Validation, security, accessibility and error handling that prevents data loss are never cut.
 - **Other accounts for larger changes.** On Opus with [secondary accounts](#secondary-accounts), a delegate reads the code and writes a multi-file change, and the main thread reviews the diff.
 - **Session handoffs.** Past 150k tokens of context it stops at a natural break and gives you a block to paste into a new chat.
+- **Project instructions.** A hook loads project `CLAUDE.md`, `AGENTS.md`, and `.claude/CLAUDE.md` when tools target projects outside the session folder, and reloads them after compaction.
 - **Extras.** A humanizer for text people read, and a `commits` skill that follows your repo's commit style.
 
 ## Results
@@ -124,10 +125,22 @@ Heavy work goes to Codex, Grok, Claude or paid Antigravity accounts; OpenCode mo
 
 ## Versions
 
-### 1.1.3
+### 1.1.4
 
-Frugal detects more account plans by itself and adds OpenRouter and DeepSeek keys with one command. It also fixes three ways delegated jobs failed.
+Chats keep the user's language and the project's rules, also after a handoff. Measured on 268 chats since December 5: 46 of 76 handoffs were written in English, even though 80 of the chats were in Spanish, and chats that started from them switched to English.
 
+- Replies follow the language of the user's own messages. Pasted text, files and tool output in another language no longer change it.
+- Handoff blocks write their contents in the chat's language and carry a `Language:` line. A new chat started from one replies in that language.
+- A handoff names the project's `CLAUDE.md` and `AGENTS.md` by path instead of copying their rules. Handoffs had a median of 429 words.
+- A new hook loads a project's `CLAUDE.md`, `AGENTS.md` and `.claude/CLAUDE.md` the first time a tool works in that project from a chat opened in another folder, and again after compaction. Claude Code only loads them from the chat's own folder.
+- A delegate whose usage limit is reached, or whose login expired (`401`), is set aside for every kind of job instead of being picked again.
+- A delegate call with a folder that does not exist returns an error naming it instead of crashing.
+- Three short rules for Monitor, background and Windows shell commands, from the tool errors seen most often.
+
+<details>
+<summary>Older versions</summary>
+
+**1.1.3**: Frugal detects more account plans by itself and adds OpenRouter and DeepSeek keys with one command. It also fixes three ways delegated jobs failed.
 - Grok's plan comes from `~/.grok/settings_cache.json`. Claude, Codex and Grok plans update when you sign in again.
 - Frugal checks whether an OpenRouter key is on the free tier and whether a DeepSeek key has a topped-up balance, once a day and after a quota or credit error. A failed check keeps the last known plan.
 - A Google key that hits a free-tier `429` counts as free until you add it again with `--paid`.
@@ -136,9 +149,6 @@ Frugal detects more account plans by itself and adds OpenRouter and DeepSeek key
 - Reviews skip free OpenCode models, which timed out on all 9 of their reviews since December 1. A review that fails with an error, rather than a timeout, goes to the next account.
 - An edit that runs out of time after changing files now runs its check. If the check passes, the edit is done and gets its review instead of coming back untested.
 - A job whose process exited while it was still marked running is logged as `lost`. It no longer shows as running or counts toward an account's success rate.
-
-<details>
-<summary>Older versions</summary>
 
 **1.1.2**: Delegated edits take fewer turns, and a delegate that changed nothing is no longer marked done.
 - `Review (light, <id>): ok` closes the job. The chat skips the spot-check of the diff and answers in at most 3 lines.
