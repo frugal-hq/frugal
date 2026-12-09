@@ -1,5 +1,5 @@
 {
-  "description": "frugal: load the session rules at the 10th user message, then every 15th, and the handoff rule every 150k tokens of context; with secondary accounts set up, steer bounded work to them; without them, a long edit run goes to one frugal-worker subagent; in Claude Desktop, a side agent on a secondary account reads longer turns and wakes Claude with a heads-up",
+  "description": "frugal: load the session rules at the 10th user message, then every 15th, and the handoff rule every 150k tokens of context; load project instructions for tool calls outside the session folder and reload them after compaction; with secondary accounts set up, steer bounded work to them; without them, a long edit run goes to one frugal-worker subagent; in Claude Desktop, a side agent on a secondary account reads longer turns and wakes Claude with a heads-up",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -17,7 +17,29 @@
         ]
       }
     ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] || exit 0; exec python \"$1\"' sh \"${CLAUDE_PLUGIN_ROOT}/hooks/project_rules.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c '[ -z \"$FRUGAL_DELEGATED\" ] || exit 0; exec python \"$1\"' sh \"${CLAUDE_PLUGIN_ROOT}/hooks/project_rules.py\"",
+            "timeout": 10
+          }
+        ]
+      },
       {
         "matcher": "Read",
         "hooks": [
