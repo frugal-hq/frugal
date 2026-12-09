@@ -58,22 +58,23 @@ if __name__ == "__main__":
         start = time.perf_counter()
         big_out = run(tmp, 3, "fix the bug in a.py", *big)
         big_time = time.perf_counter() - start
+        fallback = "frugal: until the code rules load,"
         cases = [
             # Rules: the first round loads what is missing; later rounds get one line; a compaction reloads them.
             ("round 10 loads both", has(run(tmp, 10, "hi", LOADED), "# Frugal: core", "# Frugal: session")),
             ("round 10 skips core already read", (lambda o: "# Frugal: session" in o and "# Frugal: core" not in o)(run(tmp, 10, "hi", LOADED, CORE))),
             ("round 25 with both loaded: one line", (lambda o: "still apply" in o and "# Frugal" not in o)(run(tmp, 25, "hi", LOADED, CORE, SESSION))),
             ("compaction reloads off-round", has(run(tmp, 12, "hi", LOADED, CORE, SESSION, COMPACT), "# Frugal: core", "# Frugal: session")),
-            ("loaded after compaction: nothing", run(tmp, 13, "hi", LOADED, COMPACT, CORE, SESSION) == ""),
+            ("loaded after compaction: nothing", run(tmp, 13, "hi", LOADED, COMPACT, CORE, SESSION, CODE) == ""),
             ("inactive session: nothing", run(tmp, 25, "fix the bug in a.py", CORE) == ""),
             # Context notices: 150k with the handoff block, then one line every 50k.
             ("150k notice with handoff", has(run(tmp, 11, "hi", LOADED, usage(160000)), "about 160k", "**Handoff.**")),
             ("200k notice one line", (lambda o: "about 210k" in o and "**Handoff.**" not in o)(run(tmp, 11, "hi", LOADED, notice(160), usage(210000)))),
-            ("no notice inside a 50k step", run(tmp, 11, "hi", LOADED, notice(160), usage(190000)) == ""),
+            ("no notice inside a 50k step", run(tmp, 11, "hi", LOADED, CODE, notice(160), usage(190000)) == ""),
             ("compaction re-arms the notice", has(run(tmp, 11, "hi", LOADED, CORE, SESSION, notice(160), COMPACT, usage(210000)), "about 210k", "**Handoff.**")),
             # Code rules: clear signals only, once per context.
             ("code prompt loads code rules", "# Frugal: code" in run(tmp, 3, "fix the bug in a.py", LOADED)),
-            ("common words are not code", run(tmp, 3, "add a reminder and build a travel plan", LOADED) == ""),
+            ("common words are not code", run(tmp, 3, "add a reminder and build a travel plan", LOADED).startswith(fallback)),
             ("code rules already in context", run(tmp, 3, "fix the bug in a.py", LOADED, CODE) == ""),
             ("code rules again after compaction", "# Frugal: code" in run(tmp, 3, "fix the bug in a.py", LOADED, CODE, COMPACT)),
             ("spanish code prompt", "# Frugal: code" in run(tmp, 3, "arregla esta función", LOADED)),
@@ -82,11 +83,11 @@ if __name__ == "__main__":
             ("small project: no map", "Codebase map" not in run(tmp, 3, "/frugal:frugal Add the ability to archive an item.", cwd=proj)),
             ("map already seen: rules only", (lambda o: "# Frugal: code" in o and "Codebase map" not in o)(run(tmp, 3, "fix the bug in m1.py", LOADED, {"r": "Codebase map (x"}, cwd=repo))),
             ("verb in a project loads code rules", "# Frugal: code" in run(tmp, 3, "/frugal:frugal Add the ability to archive an item.", cwd=proj)),
-            ("verb outside a project: nothing", run(tmp, 3, "/frugal:frugal Add the ability to archive an item.", cwd=empty) == ""),
-            ("email is not code", run(tmp, 3, "/frugal:frugal Write a polite email to my landlord") == ""),
+            ("verb outside a project: fallback", run(tmp, 3, "/frugal:frugal Add the ability to archive an item.", cwd=empty).startswith(fallback)),
+            ("email is not code", run(tmp, 3, "/frugal:frugal Write a polite email to my landlord").startswith(fallback)),
             ("scoped bug fix loads lite rules", (lambda o: "# Frugal: scoped code" in o and "# Frugal: code\n" not in o)(run(tmp, 3, "/frugal:frugal `transfer(src, dst, cents)` in `bank.py` has a bug report: fix it."))),
             ("scoped implement loads lite rules", (lambda o: "# Frugal: scoped code" in o and "# Frugal: code\n" not in o)(run(tmp, 3, "/frugal:frugal Implement `get_user(conn, username)` in the existing `db.py`."))),
-            ("lite only: full rules for a code prompt", "# Frugal: code\n" in run(tmp, 3, "/frugal:frugal Write me a JSON config loader in Python.", LOADED, LITE)),
+            ("scoped rules already in context", run(tmp, 3, "/frugal:frugal Write me a JSON config loader in Python.", LOADED, LITE) == ""),
             ("full rules seen: scoped prints nothing", run(tmp, 3, "/frugal:frugal Implement `get_user(conn, username)` in the existing `db.py`.", LOADED, CODE) == ""),
             ("unscoped code prompt loads full rules", "# Frugal: code\n" in run(tmp, 3, "Write me a JSON config loader with validation in Python.", LOADED, cwd=empty)),
             ("2 MB transcript under 1.5 s", big_time < 1.5 and "# Frugal: code" in big_out),
