@@ -1636,6 +1636,8 @@ def delegate(args):
     if not briefs:
         return 'frugal: put the brief in "task", or independent briefs in "tasks".'
     cwd = work_dir(args)
+    if not os.path.isdir(cwd):
+        return f'frugal: cwd "{cwd}" is not a directory. Delegate again with cwd set to an existing directory.'
     if system_dir(cwd):
         return f"frugal: this would run in {cwd}, where a secondary account cannot write. Delegate again with cwd set to the project folder."
     req = getattr(TL, "req", None)
@@ -3121,6 +3123,13 @@ def selftest():
     d = tempfile.mkdtemp()
     assert work_dir({"cwd": "x", "check": f"cd {d} && t"}) == "x" and work_dir({"check": f'cd "{d}" && t'}) == d and work_dir({"check": f"cd {d}; t"}) != d
     assert work_dir({"check": "cd /nonexistent-dir-xyz && t"}) == (os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "file"
+        file.touch()
+        before = JOBS.read_bytes() if JOBS.exists() else None
+        for path in (file, Path(folder) / "missing"):
+            assert f'cwd "{path}" is not a directory' in delegate({"task": "look", "cwd": str(path)})
+        assert (JOBS.read_bytes() if JOBS.exists() else None) == before
     saved_pd = os.environ.get("CLAUDE_PROJECT_DIR")
     os.environ["CLAUDE_PROJECT_DIR"] = d
     os.makedirs(os.path.join(d, "backend"))
