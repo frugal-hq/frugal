@@ -58,8 +58,15 @@ if __name__ == "__main__":
         start = time.perf_counter()
         big_out = run(tmp, 3, "fix the bug in a.py", *big)
         big_time = time.perf_counter() - start
+        handoff = "\n/frugal\nGoal: Revisar el texto\n"
+        handoff_notice = 'frugal: the pasted text has a /frugal line, which does not run as a command. Before anything else, call Skill frugal:frugal with args "", then answer the user.\n'
+        language_notice = "frugal: reply in es unless the user writes in another language.\n"
         fallback = "frugal: until the code rules load,"
         cases = [
+            ("pasted handoff with language", run(tmp, 1, handoff + "Language: es\n", CODE) == handoff_notice + language_notice),
+            ("pasted handoff without language", run(tmp, 1, handoff, CODE) == handoff_notice),
+            ("bare handoff with language", run(tmp, 1, (handoff[1:] + "Language: es\n").replace("\n", "\r\n"), CODE) == language_notice),
+            ("handoff from a past prompt does not reassert language", run(tmp, 2, "Continue", LOADED, CODE, {"prompt": handoff + "Language: es\n"}) == ""),
             # Rules: the first round loads what is missing; later rounds get one line; a compaction reloads them.
             ("round 10 loads both", has(run(tmp, 10, "hi", LOADED), "# Frugal: core", "# Frugal: session")),
             ("round 10 skips core already read", (lambda o: "# Frugal: session" in o and "# Frugal: core" not in o)(run(tmp, 10, "hi", LOADED, CORE))),
@@ -68,7 +75,7 @@ if __name__ == "__main__":
             ("loaded after compaction: nothing", run(tmp, 13, "hi", LOADED, COMPACT, CORE, SESSION, CODE) == ""),
             ("inactive session: nothing", run(tmp, 25, "fix the bug in a.py", CORE) == ""),
             # Context notices: 150k with the handoff block, then one line every 50k.
-            ("150k notice with handoff", has(run(tmp, 11, "hi", LOADED, usage(160000)), "about 160k", "**Handoff.**")),
+            ("150k notice with handoff", has(run(tmp, 11, "hi", LOADED, usage(160000)), "about 160k", "**Handoff.**", "keep field labels English", "Language:")),
             ("200k notice one line", (lambda o: "about 210k" in o and "**Handoff.**" not in o)(run(tmp, 11, "hi", LOADED, notice(160), usage(210000)))),
             ("no notice inside a 50k step", run(tmp, 11, "hi", LOADED, CODE, notice(160), usage(190000)) == ""),
             ("compaction re-arms the notice", has(run(tmp, 11, "hi", LOADED, CORE, SESSION, notice(160), COMPACT, usage(210000)), "about 210k", "**Handoff.**")),

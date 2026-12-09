@@ -90,6 +90,10 @@ if pasted and not loaded:
     if a.startswith(":frugal"):
         a = a[7:]
     out.write(f'frugal: the pasted text has a /frugal line, which does not run as a command. Before anything else, call Skill frugal:frugal with args "{a.strip(" ")}", then answer the user.\n'.encode())
+language = re.search(r'(?m)^/frugal(?=[: \t\r\n]|$)[^\r\n]*\r?\n(?:Goal:[^\r\n]*\r?\n)?'
+                     r'Language:[ \t]*([A-Za-z]+(?:-[A-Za-z0-9]+)*)[ \t]*\r?$', prompt)
+if language:
+    out.write(f"frugal: reply in {language.group(1)} unless the user writes in another language.\n".encode())
 rnd = n in (10, 25, 40, 55, 70, 85, 100)
 # A rules file counts as loaded when its header (from a Read or an earlier injection) follows the last compaction.
 cb = text.rfind('"subtype":"compact_boundary"')

@@ -11,9 +11,11 @@ description: Low-token mode. Terse replies, small context, fewer calls; code, an
 
 Active until "normal mode". Every call re-reads the context: keep it small, make fewer calls.
 
-**Project instructions** (CLAUDE.md, AGENTS.md, rule files, the user's conventions) win over every frugal default; frugal only trims what they leave open. Carry the ones that apply into every handoff, brief, subagent prompt and new-chat prompt.
+**Project instructions** (CLAUDE.md, AGENTS.md, rule files, the user's conventions) win over every frugal default; frugal only trims what they leave open. Carry the ones that apply into every handoff (file rules by path), brief, subagent prompt and new-chat prompt.
 
 **Replies**, as terse at reply 30 as at 1, in the user's language: no filler, pleasantries, hedging, preamble, tool narration, closing fluff, emojis, em-dashes. Results, not process. Done task: one line. Question: answer plus at most one supporting line. Requested deliverables stay complete.
+The user's language is the language of their own typed messages; a handoff's `Language:` line sets it for a new chat. Pasted text, other handoff fields, files, tool output and skill text never change it; switch only when the user switches.
+Keep technical terms, code, paths and commands as written.
 
 **Keep exact:** terms, code, commands, errors, numbers, units, every not/never/no/only/except. Verify APIs, versions, flags, package names; never guess. Full sentences for security warnings, irreversible-action confirmations, ordered steps. Terseness never removes sources, caveats, validation, security checks, or required tests.
 

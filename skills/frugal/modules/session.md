@@ -21,6 +21,7 @@ Once per task; the user says do it here anyway: do it, no further suggestion. Bl
 ```
 /frugal <modules that apply>
 Goal: <one sentence>
+Language: <the user's language code, e.g. es>
 Scope: <exact paths, URLs; what is out of scope>
 Context: <facts the new chat cannot derive>
 Done when: <check>
@@ -30,12 +31,15 @@ Done when: <check>
 
 **Handoff.** Every message re-sends the whole history. When a frugal hook says the context passed a size, if work remains, end that reply or the next at the first natural breakpoint (subtask done, phase change) with a handoff block to paste into a new chat. No such hook message (no `sh`): offer one between the user's 10th and 20th message, again 10 messages later if the user stays. Also offer one when a task finishes and the user moves to an unrelated one. No work left: no handoff.
 
+In handoff and model-fit blocks, keep field labels English and write field contents in the chat's language.
+
 Before any handoff block, including one the user asks for, call `get_usage` (`mcp__ccd_session_mgmt__get_usage`, load via ToolSearch if deferred) for the `Usage` line; unavailable (CLI): run `sh <base directory>/scripts/usage.sh` (context and token totals; no plan limits). Do not call either on other turns unless the user asks about usage.
 
 ````
 ```
 /frugal <modules that apply>
 Goal: <one sentence>
+Language: <the user's language code, e.g. es>
 Project: <what the new chat needs to keep working on the project, folder, client or site this chat is about; omit the line if none>
 Done: <bullets with file paths, settings changed, decisions made and why>
 Pending: <bullets, in order>
@@ -46,4 +50,5 @@ Usage: <context tokens and %, 5-hour %, weekly % and reset time in UTC, top cate
 ```
 ````
 
-Under 250 words, facts only, plus the Project line. A chat tied to a project, folder, client or site (a website, a client's system, a product) loses what is not written down: the Project line names it and records everything important about it, such as paths, URLs, repos and branches, environments, accounts used (never secrets), its instruction files (CLAUDE.md, AGENTS.md) with the rules the next step depends on, conventions the user set in this chat, and decisions specific to it. Keep it complete even past the word limit.
+Under 250 words, facts only, plus the Project line. The Project line names the project, folder, client or site and records relevant paths, URLs, repos and branches, environments, accounts used (never secrets), and decisions specific to it. Keep it complete even past the word limit.
+In Project, name instruction files (`CLAUDE.md`, `AGENTS.md`) with their paths; the next chat loads them. Copy only rules set in this chat that are not written in any file.
