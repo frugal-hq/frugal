@@ -55,7 +55,7 @@ AGY_INSTALL = (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Comm
 DEFAULT_LEVEL = {"search": "standard", "run": "standard", "edit": "standard", "note": "light"}  # light (haiku, low) missed most of a 5-question lookup; pass level "light" only for trivial greps. A heads-up note is one judgment, which haiku makes as well as sonnet
 LIMIT = re.compile(r"usage limit|rate limit|limit reached|session limit|hit your [\w-]+ limit|quota|too many requests|\b429\b", re.I)
 # A logged-out account fails every task until the user signs in again, so it leaves the pool and the user is told.
-AUTH = re.compile(r"\b401\b|not logged in|run /login|failed to authenticate|oauth token (has )?(expired|been revoked)"
+AUTH = re.compile(r"\b(?:401|unauthorized)\b|not logged in|run /login|failed to authenticate|oauth token (has )?(expired|been revoked)"
                   r"|invalid (api|x-api) key|api key not valid|authentication_error|not authenticated|not signed in|login required"
                   r"|authentication required|no longer supported for Gemini Code Assist|IneligibleTier", re.I)  # the last two: Gemini CLI with a personal Google login, ended 2026-06-18
 # codex fails every task while config.toml does not parse ("Error loading configuration" / "Error loading config.toml"); a NUL-filled file after a crash did this to 17 jobs.
@@ -1169,6 +1169,8 @@ def cli_reply(agent, out, err, job):
             add((j.get("usage") or {}).get("total_tokens"), j.get("total_cost_usd"))
             if used_models := j.get("modelUsage"):  # keyed by model id; subagents add rows, so the one with most calls ran the task
                 job["model"] = max(used_models, key=lambda m: used_models[m].get("modelCalls") or 0)
+            if isinstance(error := j.get("error"), str) and error:
+                err = "\n".join(filter(None, (err, error)))
             return j.get("text") or "", err or ("" if j.get("text") else out)
         if agent == "antigravity":  # --output-format json: {status, response, error?, usage}
             j = json.loads(out)
@@ -1429,7 +1431,9 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         out, err = cli_reply(agent(a["kind"]), out, err, job)
         cost = job.get("cost", 0) - cost  # this try's cost: job's adds up every try, on any account
         model = job.get("model")  # grok names its model only in its output
-        api_error = raw_reply if a["kind"] == "api" and (code != 0 or not out) else ""
+        cli_failed = code != 0 or not out
+        api_error = raw_reply if a["kind"] == "api" and cli_failed else ""
+        failure_output = f"{out}\n{err}\n{api_error}" if code != 0 else ""
         api_limit = bool(api_error and (LIMIT.search(api_error) or re.search(r"\b402\b|payment required|limit exceeded|insufficient (?:credits|balance)", api_error, re.I)))
         refresh_plan = google_free = None
         with LOCK, file_lock():
@@ -1444,14 +1448,14 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                         elif x.get("provider") == "google" and re.search(r"\b429\b", api_error) and "free_tier" in api_error.lower():
                             manual = x.get("plan")
                             google_free = x["id"], manual if manual in PLAN_TOP else "free"
-                    if code != 0 and AUTH.search(out + err):
+                    if AUTH.search(failure_output):
                         x["needs_login"] = True
                         relog.append(a["id"])
                     elif code != 0 and CONFIG.search(out + err):
                         x["exhausted_until"] = time.time() + HOUR
                         x["bench_reason"] = "config"
-                    elif api_limit or code != 0 and LIMIT.search(out + err):
-                        x["exhausted_until"] = limit_until(api_error or out + err)
+                    elif api_limit or LIMIT.search(failure_output):
+                        x["exhausted_until"] = limit_until(api_error or failure_output)
                         x["bench_reason"] = "limit"
                     else:
                         # GLM and crouton OpenCode models failed 33 times in two weeks with the same "Unexpected server error",
@@ -1477,7 +1481,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             refresh_key_plan(refresh_plan, force=True)
         notice = relogin(relog)
         label = f"{name(a['id'])} ({', '.join(filter(None, [model, f'{eff} effort' if eff else None]))})"
-        if code != 0 or not out:
+        if cli_failed:
             failure = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", err.strip() or out.strip() or f"exit {code}").split())[-400:]
             cause = "brief" if code == 124 else "account"
             failed_try(job, a, model, code, began, failure, cause)
@@ -3527,6 +3531,35 @@ def selftest():
             assert brief("review", "search", None, "light", None, ".", job=job).startswith("Done by paid"), job
             assert tries == [("grok", REVIEW_TIMEOUT), ("opencode", REVIEW_TIMEOUT)] and job["failures"][0]["cause"] == "account", (tries, job)
         g["QUICK"] = real["QUICK"]
+        # Persist review failures and use the same account eligibility on subsequent tasks of every kind.
+        g.update(load=real["load"], save=real["save"])
+        save({"accounts": [{"id": "rv", "kind": "grok"}, {"id": "cx", "kind": "codex"}, {"id": "ed", "kind": "claude"}],
+              "order_mode": "custom", "order": ["rv", "cx", "ed"]})
+        for quoted_text in ("usage limit", "usage limit and 401 Unauthorized"):
+            tries.clear()
+            replies[:] = [(1, json.dumps({"transcript": quoted_text}), "Request failed"), (0, "ok", "")]
+            job = {"kind": "review", "editor": "ed"}
+            assert brief("review", "search", None, "light", None, ".", job=job).startswith("Done by cx"), job
+            grok = load()["accounts"][0]
+            assert "exhausted_until" not in grok and "needs_login" not in grok, grok
+        tries.clear()
+        limit = "You've reached your free Grok Build usage limit for now."
+        replies[:] = [(1, json.dumps({"error": limit}), "Request failed"),
+                      (1, "", "unexpected status 401 Unauthorized"), (0, "ok", "")]
+        job = {"kind": "review", "editor": "ed"}
+        began = time.time()
+        assert brief("review", "search", None, "light", None, ".", job=job).startswith(relogin(["cx"]) + "Done by ed"), job
+        assert tries == [(cli, REVIEW_TIMEOUT) for cli in ("grok", "codex", "claude")], tries
+        assert [f["cause"] for f in job["failures"]] == ["account", "account"], job
+        grok, codex, _ = load()["accounts"]
+        reset = grok["exhausted_until"]
+        assert grok["bench_reason"] == "limit" and began + HOUR <= reset <= time.time() + HOUR, grok
+        assert codex["needs_login"] and [a["id"] for a in ready(load()["accounts"], reset)] == ["rv", "ed"], codex
+        for kind in ("edit", "search", "run", "review"):
+            assert [a["id"] for a in order(load()["accounts"], {}, "light", kind=kind)] == ["ed"]
+        assert AUTH.search("Error: Unauthorized")
+        g.update(load=lambda: {"accounts": [dict(a) for a in accounts], "order_mode": "custom", "order": [a["id"] for a in accounts]},
+                 save=lambda data: None)
         accounts[:] = saved_accounts
         # A check that fails the same way after two accounts' work stops there and names what they left in the tree.
         tries.clear()
