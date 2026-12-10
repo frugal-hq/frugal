@@ -125,6 +125,13 @@ Heavy work goes to Codex, Grok, Claude or paid Antigravity accounts; OpenCode mo
 
 ## Versions
 
+### 1.1.7
+
+The sign-in notice for secondary accounts is easier to read and stays out of Frugal Deck.
+
+- The band above the prompt is in the warning color with the account name in bold. Its options sit on a second line: `1: Sign in`, `2: Hide in this chat` and `3: Hide everywhere`.
+- Inside Frugal Deck neither the band nor the chat message shows: the Deck has its own notice beside New chat.
+
 ### 1.1.6
 
 Designs come with the whole component kit, not only the page.
