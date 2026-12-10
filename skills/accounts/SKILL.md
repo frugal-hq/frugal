@@ -25,7 +25,7 @@ Interactive sign-ins open a terminal that closes itself when the login ends, the
 - Hide a login notice with `/frugal:accounts dismiss <id>`. Offer "Log in now", "This chat", and "All chats" in that order. "Log in now" runs the normal login flow for that id and skips dismissal. For this chat, run `python "<base>/../../accounts/server.py" notice dismiss <id>` (uses `CLAUDE_CODE_SESSION_ID`, or pass `--session <sid>`). For all chats, pass `--all`. Run `notice undismiss <id>` to clear both scopes. A successful login clears the account's dismissals.
 - Remove: `python "<base>/../../accounts/server.py" remove <id>`
 
-Login notices appear once per chat per account. Frugal Deck can read `~/.frugal/notices.json`, keyed by account id, with `global` and `sessions` for dismissals and `shown` for session ids already notified. `python "<base>/../../accounts/server.py" notice list --json` returns every account needing login, including `id`, `kind`, `provider`, `name`, and `dismissed` (`"global"`, `"session"` for the current session, or `null`).
+Fallback login notices appear once per chat per account. Frugal Deck can read `~/.frugal/notices.json`, keyed by account id, with `global` and `sessions` for dismissals and `shown` for session ids already notified. `python "<base>/../../accounts/server.py" notice list --json` returns every account needing login, including `id`, `kind`, `provider`, `name`, and `dismissed` (`"global"`, `"session"` for the current session, or `null`). The band uses `notice band --json` to get undismissed accounts and mark them shown in the current chat.
 
 After the first account is added, the `delegate` tool appears in the next session (or after `/mcp` reconnects the frugal server).
 

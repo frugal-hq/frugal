@@ -1,5 +1,6 @@
 {
   "description": "frugal: load the session rules at the 10th user message, then every 15th, and the handoff rule every 150k tokens of context; load project instructions for tool calls outside the session folder and reload them after compaction; with secondary accounts set up, steer bounded work to them; without them, a long edit run goes to one frugal-worker subagent; in Claude Desktop, a side agent on a secondary account reads longer turns and wakes Claude with a heads-up",
+  "modules": ["./register.tsx"],
   "hooks": {
     "UserPromptSubmit": [
       {

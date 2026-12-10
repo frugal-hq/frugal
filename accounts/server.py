@@ -7,7 +7,7 @@ One file, stdlib only, four roles:
   server.py hook-stop       Stop hook (Claude Desktop only): a side agent reads the session and may wake Claude with a heads-up
   server.py list | plan <id> <free|basic|paid|auto> | add <claude|codex|grok> <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <day|week|month|quarter|year>] [--paid] | add <openrouter|deepseek> [<key>] | limit <id> <usd> <period> | limit <id> off | providers | training [off|all|some <id>...] | opencode-training <on|off> | remove <id> | login <id> | status <id> | login-command <id> | ranking | selftest
   server.py hook-gate       PreToolUse: wait for a free shell slot and RAM under the performance mode (no accounts required)
-  server.py notice dismiss <id> [--all | --session <sid>] | notice undismiss <id> | notice list --json
+  server.py notice dismiss <id> [--all | --session <sid>] | notice undismiss <id> | notice list --json | notice band --json
   server.py perf status | set <mode> | profile | reap [--kill]
 With no ready account, or FRUGAL_NO_ACCOUNTS set, delegate stays off and subagents run only from Opus or Fable, on Sonnet or Haiku.
 Performance modes are separate: they apply with no accounts, from ~/.frugal/performance.json (missing means balanced).
@@ -23,6 +23,7 @@ FILE = DIR / "accounts.json"
 TOOL = "mcp__plugin_frugal_accounts__delegate"
 DELEGATED = "FRUGAL_DELEGATED"  # set on every delegated run, so it never delegates again
 NO_ACCOUNTS = "FRUGAL_NO_ACCOUNTS"  # no-accounts mode: the delegate tool and the accounts gate stay off
+BAND = "FRUGAL_BAND"  # the mod shows login notices above the prompt
 ONLY = "FRUGAL_ONLY"  # comma-separated account ids: only these take delegated work (benchmarks pin one account)
 ROLES = "FRUGAL_ROLES"  # "off" from Frugal Deck's settings: a session may also delegate to its own account
 LOCK = threading.Lock()
@@ -1816,7 +1817,7 @@ def hook_prompt(event):
     tip = opencode_tip()
     if context := " ".join(filter(None, [rule(event) if active() else "", tip])):
         result["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit", "additionalContext": context}
-    if notice := login_notices(event.get("session_id", "")):
+    if BAND not in os.environ and (notice := login_notices(event.get("session_id", ""))):
         result["systemMessage"] = notice
     return json.dumps(result) if result else ""
 
@@ -2242,14 +2243,31 @@ def api_flags(rest):
 
 def cli(args, *, locked=False):
     locked = locked or bool(getattr(HELD, "n", 0))
-    if args == ["notice", "list", "--json"]:
+    band = args == ["notice", "band", "--json"]
+    if band or args == ["notice", "list", "--json"]:
         sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
-        notices = read_json(DIR / "notices.json") or {}
-        rows = []
-        for a in load()["accounts"]:
-            if a.get("needs_login") and a.get("kind") in RULES:
+        if band and not sid:
+            return "[]"
+        with file_lock() if band else contextlib.nullcontext():
+            path = DIR / "notices.json"
+            notices = read_json(path) or {}
+            rows, changed = [], False
+            for a in load()["accounts"]:
+                if not a.get("needs_login") or a.get("kind") not in RULES:
+                    continue
                 i = a["id"]
-                rows.append({"id": i, "kind": a["kind"], "provider": a.get("provider") or a["kind"], "name": name(i), "dismissed": notice_scope(notices.get(i, {}), sid)})
+                entry = notices.get(i, {})
+                scope = notice_scope(entry, sid)
+                if band:
+                    if scope:
+                        continue
+                    shown = notices.setdefault(i, {}).setdefault("shown", [])
+                    if sid not in shown:
+                        shown.append(sid)
+                        changed = True
+                rows.append({"id": i, "kind": a["kind"], "provider": a.get("provider") or a["kind"], "name": name(i), "dismissed": scope})
+            if changed:
+                write_json(path, notices)
         return json.dumps(rows)
     data = load()
     if args[:1] in ([], ["list"], ["ranking"], ["status"]):
@@ -2659,6 +2677,7 @@ def selftest():
     assert argv_for(codex, "edit", None, "low", ["serviceminder"])[-5:-3] == ["-c", "mcp_servers.serviceminder.enabled=false"]
     # New providers and Deck commands stay isolated from the machine's accounts and keys.
     import io
+    from unittest.mock import patch
     g = globals()
     keys = (ONLY, "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "FRUGALTEST_PROV_KEY", "FRUGALTEST_PROV_ALT")
     real = {k: g[k] for k in ("DIR", "FILE", "PENDING", "AGY_MODELS", "run_tree", "catalog", "CATALOG_DOWN")}
@@ -2687,6 +2706,8 @@ def selftest():
                 f"frugal: secondary account {name(i)} needs login: /frugal:accounts login {i}. Hide: /frugal:accounts dismiss {i}"
                 for i in rows if i not in ("out-codex", "out-grok")]
             assert "systemMessage" not in json.loads(hook_prompt(ev) or "{}")
+            with patch.dict(os.environ, {BAND: "1"}):
+                assert "systemMessage" not in json.loads(hook_prompt({**ev, "session_id": "band-active"}))
             assert "login out-codex." in json.loads(hook_prompt({**ev, "session_id": "another-chat"}))["systemMessage"]
             cli(["notice", "undismiss", "out-grok"])
             assert "login out-grok." in json.loads(hook_prompt(ev))["systemMessage"]
@@ -2696,6 +2717,19 @@ def selftest():
             assert read_json(DIR / "notices.json")["out-api"] == {"shown": ["notice-chat", "another-chat"]}
             assert "out-api" not in cli(["notice", "list", "--json"])
             (DIR / "key").unlink()
+            (DIR / "notices.json").unlink()
+            band_ev = {**ev, "session_id": "band-chat"}
+            cli(["notice", "dismiss", "out-codex", "--session", band_ev["session_id"]])
+            cli(["notice", "dismiss", "out-grok", "--all"])
+            with patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": band_ev["session_id"]}):
+                expected = [row for row in json.loads(cli(["notice", "list", "--json"])) if not row["dismissed"]]
+                assert expected and json.loads(cli(["notice", "band", "--json"])) == expected
+                assert json.loads(cli(["notice", "band", "--json"])) == expected
+            notices = read_json(DIR / "notices.json")
+            assert {i: entry["shown"] for i, entry in notices.items() if "shown" in entry} == {
+                row["id"]: [band_ev["session_id"]] for row in expected
+            }
+            assert "systemMessage" not in json.loads(hook_prompt(band_ev) or "{}")
             (DIR / "notices.json").unlink()
             FILE.unlink()
             assert AUTH.search("This client is no longer supported for Gemini Code Assist for individuals") and AUTH.search("IneligibleTier")
@@ -3767,6 +3801,8 @@ def selftest():
 
 
 def run_cli_command(cmd):
+    if cmd == ["notice", "band", "--json"] and not FILE.is_file():
+        return
     with file_lock():
         print(cli(cmd, locked=True), flush=True)
     for a in PENDING:
@@ -3828,7 +3864,7 @@ if __name__ == "__main__":
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
     elif cmd[0] == "selftest":
         saved_paths = DIR, FILE, HEADS_UP, JOBS
-        saved_env = {k: os.environ.pop(k, None) for k in (ONLY, ROLES, DELEGATED, NO_ACCOUNTS)}
+        saved_env = {k: os.environ.pop(k, None) for k in (ONLY, ROLES, DELEGATED, NO_ACCOUNTS, BAND)}
         try:
             with tempfile.TemporaryDirectory() as folder:
                 DIR = Path(folder)

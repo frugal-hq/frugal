@@ -3,6 +3,7 @@
   "name": "frugal",
   "description": "Low-token working mode for Claude Code: terse replies, small context, fewer calls. Opt-in humanizer.",
   "version": "1.1.5",
+  "types": "./types/index.d.ts",
   "author": {
     "name": "CroaBeast"
   },
