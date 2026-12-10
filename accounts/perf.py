@@ -150,7 +150,16 @@ def busy_count(rows):
 
 
 def shell_count(rows, ancestor, skip, parallel=0):
-    candidates = [r for r in rows if r["ppid"] == ancestor and r["pid"] not in skip and norm_exe(r["name"]) in SHELLS]
+    children = [r for r in rows if r["ppid"] == ancestor]
+    hook_age = next((r.get("age") for r in children if r["pid"] in skip), None)
+    candidates = []
+    for r in children:
+        if r["pid"] in skip or norm_exe(r["name"]) not in SHELLS:
+            continue
+        age = r.get("age")
+        if hook_age is not None and age is not None and abs(age - hook_age) <= 2:
+            continue  # the other PreToolUse hooks start alongside this one
+        candidates.append(r)
     if parallel <= 0 or len(candidates) < parallel:
         return len(candidates)
     # sample each candidate's whole process tree CPU time twice 0.5s apart
@@ -277,6 +286,10 @@ def selftest():
     tree = [{"pid": 1, "ppid": 0, "name": "claude.exe"}, {"pid": 2, "ppid": 1, "name": "bash.exe"}, {"pid": 3, "ppid": 2, "name": "python.exe"},
             {"pid": 4, "ppid": 1, "name": "bash.exe"}, {"pid": 5, "ppid": 1, "name": "node.exe"}]
     assert shell_count(tree, 1, own_chain(tree, 3, 1)) == 1
+    tree[1]["age"], tree[3]["age"] = 3, 3.5
+    tree.extend([{"pid": 6, "ppid": 1, "name": "sh.exe", "age": 2.5},
+                 {"pid": 7, "ppid": 1, "name": "pwsh.exe", "age": 6}])
+    assert shell_count(tree, 1, own_chain(tree, 3, 1), 3) == 1
     assert busy_count([{"pid": 1, "cpu_before": 0.0, "cpu_after": 0.0, "age_s": 10.0}]) == 0
     assert busy_count([{"pid": 2, "cpu_before": 0.0, "cpu_after": 0.02, "age_s": 10.0}]) == 1
     assert busy_count([{"pid": 3, "cpu_before": 0.0, "cpu_after": 0.0, "age_s": 2.0}]) == 1
@@ -445,6 +458,7 @@ def _win_rows():
 
 def _linux_rows():
     rows = []
+    uptime, ticks = time.clock_gettime(time.CLOCK_BOOTTIME), os.sysconf("SC_CLK_TCK")
     for ent in os.listdir("/proc"):
         if not ent.isdigit():
             continue
@@ -454,13 +468,14 @@ def _linux_rows():
             continue
         rpar = raw.rfind(b")")
         rest = raw[rpar + 2:].split()
-        if rpar < 0 or len(rest) < 2:
+        if rpar < 0 or len(rest) < 20:
             continue
         try:
             ppid = int(rest[1])
+            age = max(0, uptime - int(rest[19]) / ticks)  # /proc/<pid>/stat field 22: starttime
         except ValueError:
             continue
-        rows.append({"pid": int(ent), "ppid": ppid, "name": raw[raw.find(b"(") + 1:rpar].decode("utf-8", "replace")})
+        rows.append({"pid": int(ent), "ppid": ppid, "name": raw[raw.find(b"(") + 1:rpar].decode("utf-8", "replace"), "age": age})
     return rows
 
 
@@ -848,7 +863,15 @@ def _sample(pid):
     anc = ancestor_pid(rows, pid)
     if not anc:
         return 0, 0
-    tree = sum(working_set(p) for p in descendants(rows, anc))
+    pids = descendants(rows, anc)
+    if os.name == "nt":
+        by = {r["pid"]: r for r in rows}
+        tree = 0
+        for p in pids:
+            ws, by[p]["age"] = _win_times(p)
+            tree += ws
+    else:
+        tree = sum(working_set(p) for p in pids)
     budget_parallel = load_budget().get("parallel", 0)
     return shell_count(rows, anc, own_chain(rows, pid, anc), budget_parallel), tree
 
