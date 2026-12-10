@@ -1889,9 +1889,7 @@ def gate(event):
     def count_read():
         nonlocal note, reason
         s["reads"] = s.get("reads", 0) + 1
-        if s["reads"] == 2 and not s.get("edits") and not s.get("delegated"):  # read 2: brief the request, the delegate reads (AI deleg10 opus main -53.9% vs noacc, 20/20)
-            note = edit_brief(s, "", event.get("cwd") or work_dir({}))
-        elif s["reads"] == EXPLORE_BUDGET + 1:
+        if s["reads"] == EXPLORE_BUDGET + 1:
             note = (f"frugal: {EXPLORE_BUDGET} reads and searches this prompt already. Hand the rest of this exploration to {TOOL} "
                     "(kind \"search\", pieces in \"tasks\") and work from its summary.")
         if s["reads"] == 3 * EXPLORE_BUDGET + 1 and not s.get("delegated"):
@@ -1912,6 +1910,10 @@ def gate(event):
     elif tool in ("Read", "Grep", "Glob"):
         count_read()
         if tool == "Read" and (p := inp.get("file_path")) and p not in s.setdefault("files", []):
+            if (not reason and not s.get("pre_read") and not s.get("edits") and not s.get("delegated") and not OWN_FILE.search(p)
+                    and any(not OWN_FILE.search(f) for f in s["files"])):  # read 2 (AI deleg10 opus main -53.9% vs noacc, 20/20)
+                note = edit_brief(s, "", event.get("cwd") or work_dir({}))
+                s["pre_read"] = True
             s["files"] = [*s["files"], p][-30:]
     elif edit:
         # Once per prompt: the retry counts again and goes through, and a prompt that already delegated is left alone.
@@ -2432,7 +2434,7 @@ def selftest():
             globals().update(saved_writers)
         pro, plus, free_c = cl["pro"], cx["plus"], cl["free"]
         ids = lambda accs, lv: [a["id"] for a in order(accs, {}, lv)]
-        assert ids([free_c, pro, cl["max"]], "standard") == ["cl-free", "cl-pro", "cl-max"] or set(ids([free_c, pro, cl["max"]], "standard")) == {"cl-free", "cl-pro", "cl-max"}
+        assert ids([free_c, pro, cl["max"]], "standard") == ["cl-free", "cl-pro", "cl-max"]
         assert set(ids([free_c, pro, cl["max"]], "heavy")) == {"cl-pro", "cl-max"} and ids([free_c, pro, cl["max"]], "max") == ["cl-max"]
         assert choose(pro, "edit", "max") == ("sonnet", "high") and choose(cl["max"], "edit", "max") == ("opus", "max") and choose(free_c, "edit", "heavy") == ("sonnet", "medium")
         saved_cm = globals()["codex_models"]
@@ -3159,13 +3161,25 @@ def selftest():
         ev = {"session_id": sid, "tool_name": "Edit", "tool_input": {"file_path": "a"}}
         assert gate(ev) == (None, None) and all(gate(ev) == (None, None) for _ in range(EDIT_BUDGET + 2))
         state(sid).write_text(json.dumps({"edits": 0, "request": "Add tags", "files": ["/p/a.py", "/p/b.py", "/p/c.ts"]}), encoding="utf-8")
-        n = gate({**ev, "tool_input": {"file_path": "/p/a.py"}, "cwd": "/p"})[1]
-        assert n and 'Add tags Files read: a.py, b.py, c.ts. Done here: a.py.' in n and "model sonnet" in n and gate(ev) == (None, None)
+        reason, n = gate({**ev, "tool_input": {"file_path": "/p/a.py"}, "cwd": "/p"})
+        assert reason is None and n.startswith("frugal: first edit here this prompt.")
+        assert 'Add tags Files read: a.py, b.py, c.ts. Done here: a.py.' in n and "model sonnet" in n and gate(ev) == (None, None)
         state(sid).write_text(json.dumps({"delegated": 1}), encoding="utf-8")
         assert gate({"session_id": sid, "tool_name": "Agent", "tool_input": {"prompt": "p", "model": "sonnet"}}) == (None, None)
-        state(sid).write_text(json.dumps({"reads": 1, "request": "Add tags", "files": ["/p/a.py"]}), encoding="utf-8")
-        n = gate({"session_id": sid, "tool_name": "Read", "tool_input": {"file_path": "/p/b.py"}, "cwd": "/p"})[1]
-        assert "two or more files" in n and "Files read: a.py. Goal and constraints" in n and "Done here" not in n
+        request = "Add tags " + "x" * 400
+        read = {"session_id": sid, "tool_name": "Read", "cwd": "/p"}
+        state(sid).write_text(json.dumps({"request": request, "files": ["/p/a.py", "/p/b.py"]}), encoding="utf-8")
+        for tool, command in (("Bash", "git status"), ("PowerShell", "git diff"), ("Bash", "python -m unittest")):
+            assert gate({**read, "tool_name": tool, "tool_input": {"command": command}}) == (None, None)
+        assert gate({**read, "tool_name": "Grep"}) == (None, None) and gate({**read, "tool_name": "Glob"}) == (None, None)
+        state(sid).write_text(json.dumps({"request": request}), encoding="utf-8")
+        for p in ("/p/a.py", "/p/a.py"):
+            assert gate({**read, "tool_input": {"file_path": p}}) == (None, None)
+        reason, n = gate({**read, "tool_input": {"file_path": "/p/b.py"}})
+        assert reason is None and "two or more files" in n and "Done here" not in n
+        assert n.split('task = "', 1)[1].split(" Files read: ", 1)[0] == request[:200]
+        assert "Files read: a.py." in n
+        assert gate({**read, "tool_input": {"file_path": "/p/c.py"}}) == (None, None)
         state(sid).write_text(json.dumps({"reads": EXPLORE_BUDGET, "edits": 1}), encoding="utf-8")
         assert 'kind \"search\"' in gate({"session_id": sid, "tool_name": "Read", "tool_input": {"file_path": "/p/b.py"}})[1]
         assert gate({**ev, "tool_name": "Bash", "tool_input": {"command": "npm test", "run_in_background": True}}) == (None, None)
