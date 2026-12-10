@@ -1947,7 +1947,7 @@ def edit_brief(s, path, cwd):
     head = (f"frugal: first edit here this prompt. Unless the whole change is this one file, send the rest now" if path else
             f"frugal: a change that edits two or more files, backend-only too, is not read or edited here: send it now")
     return (f"{head} as one {TOOL} call, "
-            f"kind \"edit\", level \"heavy\", with this brief filled in: task = \"{s.get('request', '')} Files read: {files}. "
+            f"kind \"edit\", level \"heavy\", with this brief filled in: task = \"{s.get('request', '')[:200]} Files read: {files}. "
             + (f"Done here: {rel(path)}. " if path else "") + "Goal and constraints: <what must hold; the delegate reads the code and designs the change>.\"; check = the project's test command or a compile of those files, "
             f"from the project root. Then review its diff. {AFTER_REVIEW} If no account finishes it, give that brief to one Agent call "
             "(subagent_type general-purpose, model sonnet) instead of editing here.")
