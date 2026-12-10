@@ -2198,6 +2198,15 @@ def api_flags(rest):
 
 def cli(args, *, locked=False):
     locked = locked or bool(getattr(HELD, "n", 0))
+    if args == ["notice", "list", "--json"]:
+        sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+        notices = read_json(DIR / "notices.json") or {}
+        rows = []
+        for a in load()["accounts"]:
+            if a.get("needs_login") and a.get("kind") in RULES:
+                i = a["id"]
+                rows.append({"id": i, "kind": a["kind"], "provider": a.get("provider") or a["kind"], "name": name(i), "dismissed": notice_scope(notices.get(i, {}), sid)})
+        return json.dumps(rows)
     data = load()
     if args[:1] in ([], ["list"], ["ranking"], ["status"]):
         record_plans(data["accounts"], locked=locked)
