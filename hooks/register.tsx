@@ -59,7 +59,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     try {
       if (await $.env.get('FRUGAL_DELEGATED') === undefined &&
-          await $.env.get('FRUGAL_NO_ACCOUNTS') === undefined) {
+          await $.env.get('FRUGAL_NO_ACCOUNTS') === undefined &&
+          await $.env.get('FRUGAL_DECK') === undefined) {
         const { deny } = await $.env.set('FRUGAL_BAND', '1')
         band.active = !deny
         await refresh($, band)

@@ -24,6 +24,7 @@ TOOL = "mcp__plugin_frugal_accounts__delegate"
 DELEGATED = "FRUGAL_DELEGATED"  # set on every delegated run, so it never delegates again
 NO_ACCOUNTS = "FRUGAL_NO_ACCOUNTS"  # no-accounts mode: the delegate tool and the accounts gate stay off
 BAND = "FRUGAL_BAND"  # the mod shows login notices above the prompt
+DECK = "FRUGAL_DECK"  # Frugal Deck shows its own login notice
 ONLY = "FRUGAL_ONLY"  # comma-separated account ids: only these take delegated work (benchmarks pin one account)
 ROLES = "FRUGAL_ROLES"  # "off" from Frugal Deck's settings: a session may also delegate to its own account
 LOCK = threading.Lock()
@@ -1817,7 +1818,7 @@ def hook_prompt(event):
     tip = opencode_tip()
     if context := " ".join(filter(None, [rule(event) if active() else "", tip])):
         result["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit", "additionalContext": context}
-    if BAND not in os.environ and (notice := login_notices(event.get("session_id", ""))):
+    if BAND not in os.environ and DECK not in os.environ and (notice := login_notices(event.get("session_id", ""))):
         result["systemMessage"] = notice
     return json.dumps(result) if result else ""
 
@@ -2708,6 +2709,8 @@ def selftest():
             assert "systemMessage" not in json.loads(hook_prompt(ev) or "{}")
             with patch.dict(os.environ, {BAND: "1"}):
                 assert "systemMessage" not in json.loads(hook_prompt({**ev, "session_id": "band-active"}))
+            with patch.dict(os.environ, {DECK: "1"}):
+                assert "systemMessage" not in json.loads(hook_prompt({**ev, "session_id": "deck-chat"}))
             assert "login out-codex." in json.loads(hook_prompt({**ev, "session_id": "another-chat"}))["systemMessage"]
             cli(["notice", "undismiss", "out-grok"])
             assert "login out-grok." in json.loads(hook_prompt(ev))["systemMessage"]
@@ -3864,7 +3867,7 @@ if __name__ == "__main__":
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
     elif cmd[0] == "selftest":
         saved_paths = DIR, FILE, HEADS_UP, JOBS
-        saved_env = {k: os.environ.pop(k, None) for k in (ONLY, ROLES, DELEGATED, NO_ACCOUNTS, BAND)}
+        saved_env = {k: os.environ.pop(k, None) for k in (ONLY, ROLES, DELEGATED, NO_ACCOUNTS, BAND, DECK)}
         try:
             with tempfile.TemporaryDirectory() as folder:
                 DIR = Path(folder)
