@@ -104,21 +104,25 @@ export const register: Register = on => {
           return (
             <Box flexDirection="column">
               {accounts.map((account, index) => (
-                <Box key={account.id} flexDirection="row" flexWrap="wrap" gap={1}>
-                  <Text>⚠ frugal: {account.name} {spanish ? 'necesita iniciar sesión' : 'needs to sign in'}</Text>
-                  {index === 0 && <Button key="login" hotkey="1"
-                    label={spanish ? 'Iniciar sesión' : 'Sign in'}
-                    onPress={() => act($, band, () => $.prompt.submit({ text: `/frugal:accounts login ${id}` }))}
-                  />}
-                  {index === 0 && <Button key="hide-chat" hotkey="2"
-                    label={spanish ? 'Ocultar en este chat' : 'Hide in this chat'}
-                    onPress={() => act($, band, () => dismiss($, id, false))}
-                  />}
-                  {index === 0 && <Button key="hide-all" hotkey="3"
-                    label={spanish ? 'Ocultar en todos' : 'Hide everywhere'}
-                    onPress={() => act($, band, () => dismiss($, id, true))}
-                  />}
-                  {index === 0 && more > 0 && <Text>(+{more} {spanish ? 'más' : 'more'})</Text>}
+                <Box key={account.id} flexDirection="column">
+                  <Box flexDirection="row" flexWrap="wrap" gap={1}>
+                    <Text color="warning">⚠ frugal: <Text bold>{account.name}</Text> {spanish ? 'necesita iniciar sesión' : 'needs to sign in'}</Text>
+                    {index === 0 && more > 0 && <Text>(+{more} {spanish ? 'más' : 'more'})</Text>}
+                  </Box>
+                  {index === 0 && <Box flexDirection="row" flexWrap="wrap" gap={2} paddingLeft={2}>
+                    <Button key="login" hotkey="1" plain
+                      label={spanish ? 'Iniciar sesión' : 'Sign in'}
+                      onPress={() => act($, band, () => $.prompt.submit({ text: `/frugal:accounts login ${id}` }))}
+                    />
+                    <Button key="hide-chat" hotkey="2" plain
+                      label={spanish ? 'Ocultar en este chat' : 'Hide in this chat'}
+                      onPress={() => act($, band, () => dismiss($, id, false))}
+                    />
+                    <Button key="hide-all" hotkey="3" plain
+                      label={spanish ? 'Ocultar en todos' : 'Hide everywhere'}
+                      onPress={() => act($, band, () => dismiss($, id, true))}
+                    />
+                  </Box>}
                 </Box>
               ))}
             </Box>
