@@ -15,6 +15,7 @@ CORE = {"toolUseResult": "1\t# Frugal: core (tasks over 3 tool calls)"}
 SESSION = {"attachment": {"hookEvent": "UserPromptSubmit", "content": "x\n# Frugal: session\n"}}
 CODE = {"r": "# Frugal: code"}
 LITE = {"r": "# Frugal: scoped code"}
+UI = {"r": "# Frugal: UI"}
 COMPACT = {"type": "system", "subtype": "compact_boundary"}
 
 
@@ -130,6 +131,10 @@ if __name__ == "__main__":
             ("scoped rules already in context", run(tmp, 3, "/frugal:frugal Write me a JSON config loader in Python.", LOADED, LITE) == ""),
             ("full rules seen: scoped prints nothing", run(tmp, 3, "/frugal:frugal Implement `get_user(conn, username)` in the existing `db.py`.", LOADED, CODE) == ""),
             ("unscoped code prompt loads full rules", "# Frugal: code\n" in run(tmp, 3, "Write me a JSON config loader with validation in Python.", LOADED, cwd=empty)),
+            ("UI prompt injects ui rules", "# Frugal: UI" in run(tmp, 3, "Design a landing page for a bike shop.", LOADED)),
+            ("Spanish UI prompt injects ui rules", "# Frugal: UI" in run(tmp, 3, "Dise\u00f1a una p\u00e1gina web para mi cafeter\u00eda.", LOADED)),
+            ("UI rules already in context", "# Frugal: UI" not in run(tmp, 3, "Design a landing page for a bike shop.", LOADED, UI)),
+            ("plain backend prompt: no ui rules", "# Frugal: UI" not in run(tmp, 3, "Add an endpoint that returns the user's orders and fix the database schema bug.", LOADED)),
             ("2 MB transcript under 1.5 s", big_time < 1.5 and "# Frugal: code" in big_out),
         ]
     failed = [name for name, ok in cases if not ok]

@@ -24,6 +24,11 @@ CODE = re.compile(
     r'|\.(py|ts|tsx|js|jsx|go|rs|java|kt|cs|rb|php|cpp|c|h|sql|css|html|sh)\b', re.I)
 VERB = re.compile(r'(/frugal(:frugal)? )?(add|implement|build|create|make|write|fix|refactor|change|update|remove|rename'
                   r'|agrega|crea|implementa|arregla|corrige|cambia)\b', re.I)
+UI = re.compile(
+    r'\b(ui|ux|landing pages?|web ?pages?|web ?sites?|dashboards?|prototypes?|front-?end|restyl\w*|mock-?ups?|wireframes?|design system'
+    r'|(app|mobile|web|screen|page|site|interface) design|design (an? |the |me an? )?(web|app|mobile|site|page|landing|dashboard|screen|interface)\w*'
+    r'|app screens?|p(a|á)gina web|sitio web|pantallas?|interfaz|prototipos?|redise(n|ñ)\w*|dise(n|ñ)o (web|de (la |el |una? )?(app|p(a|á)gina|sitio|pantalla|interfaz))'
+    r'|dise(n|ñ)a (una? |la |el |me )?(p(a|á)gina|sitio|app|pantalla|interfaz|landing|dashboard))\b', re.I)
 PROJECT = {"package.json", "pyproject.toml", "requirements.txt", "setup.py", "go.mod", "Cargo.toml", "pom.xml",
            "build.gradle", "Gemfile", "composer.json"}
 SRC = r'\.(?:py|ts|tsx|js|jsx|go|rs|java|cs|rb|php|kt|cpp|c|h|sql|sh|css|html)'
@@ -177,6 +182,8 @@ if want:
     rules = code_rules(scoped)
 elif active and not seen("code") and not seen("scoped code") and text.rfind("frugal: until the code rules load") <= cb:
     out.write(b"frugal: until the code rules load, writing code: reuse the codebase, then stdlib, then installed dependencies; minimum code, nothing unrequested; code in a working-directory file, not only the reply; no shell: checks unrun, say so; bug fix: the shared cause.\n")
+if active and not seen("UI") and UI.search(PASTED.sub("\n", prompt)):
+    out.write(b"frugal UI rules (loaded by a hook; do not Read ui.md):\n" + cat(skill + "/modules/ui.md"))
 if rules:
     out.write(rules)
     if n == 1 and proj and not os.environ.get("FRUGAL_DELEGATED") and (os.environ.get("FRUGAL_NO_ACCOUNTS") or not os.path.isfile(os.path.expanduser("~/.frugal/accounts.json"))):
