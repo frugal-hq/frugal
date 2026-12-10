@@ -4,6 +4,8 @@ For a new app, site, or platform for end users whose features are unstated, and 
 
 **Not for:** a script, CLI, API, example, or a program in a named language that fits in a few files; a component or fix; a request that already lists its features; an existing project (read its README, roadmap, or plan instead). No AskUserQuestion (non-interactive run) or the user says to just build it: write the plan with every default marked, then build the MVP.
 
+**Research.** Research the product domain on the web. Delegate to a frugal secondary account if available, otherwise use WebSearch/WebFetch. Find 3-5 leading similar products, their core and differentiating features, frequent user complaints, pricing models, and the current recommended stack. Use the findings to pick form options and recommended defaults.
+
 **1. Discovery form.** AskUserQuestion, up to 4 questions per call, 2-4 options each, recommended first, at most 3 rounds. Ask only what changes architecture, cost, or scope; skip what the request already answers. Pick from:
 - Users and the one core job it does for them.
 - Platform: web, mobile (PWA or native), desktop, CLI.
@@ -14,8 +16,11 @@ For a new app, site, or platform for end users whose features are unstated, and 
 - Integrations: devices, maps, email, AI, third-party APIs.
 - Constraints: deadline, budget, hosting, a stack the user knows, languages, sensitive data (health, minors, payments, location).
 
+Ask for 1-3 optional examples (links or screenshots) of products whose look or flow the user likes.
+
 **2. Write `PLAN.md`** in the project root, in the user's language:
 - Goal: one sentence, target users, how success is measured.
+- Research: short findings and source links.
 - Decisions: each answer, plus each default you assumed, marked `default`.
 - Scope (MoSCoW): Must, Should, Could, Won't. The MVP is the Musts only.
 - Releases: MVP, v1, later; each a slice of user-visible features with checkbox acceptance criteria.
