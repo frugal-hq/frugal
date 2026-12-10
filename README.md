@@ -125,6 +125,13 @@ Heavy work goes to Codex, Grok, Claude or paid Antigravity accounts; OpenCode mo
 
 ## Versions
 
+### 1.1.6
+
+Designs come with the whole component kit, not only the page.
+
+- New `modules/ui.md`: buttons with every state, form controls, tooltips, menus, modals, toasts, tabs, styled scrollbars and loading, empty and error states are part of a UI request, not extras. Native elements are styled with the design tokens down to their parts.
+- The code rules no longer read "native element" as "unstyled": `code.md` and `code-lite.md` point UI work to the new module, and a hook loads it on UI or design prompts in English and Spanish.
+
 ### 1.1.5
 
 Less waiting and fewer tokens in every chat, and corrections that carry over to later chats.
