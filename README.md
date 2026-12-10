@@ -125,10 +125,23 @@ Heavy work goes to Codex, Grok, Claude or paid Antigravity accounts; OpenCode mo
 
 ## Versions
 
-### 1.1.4
+### 1.1.5
 
-Chats keep the user's language and the project's rules, also after a handoff. Measured on 268 chats since December 5: 46 of 76 handoffs were written in English, even though 80 of the chats were in Spanish, and chats that started from them switched to English.
+Less waiting and fewer tokens in every chat, and corrections that carry over to later chats.
 
+- Shell commands no longer wait 2 s on an idle PC. The performance gate counted frugal's own hooks, which run in parallel, as busy shells; in one chat 8 of 11 Bash commands waited.
+- The prompt to hand a multi-file change to a delegate no longer appears on shell commands or the first file read. It comes on the second source file read and quotes at most 200 characters of the request.
+- A secondary account that needs login is shown to you, not the model, once per chat. `/frugal:accounts dismiss <id>` hides it in this chat or in all chats, and `notice list --json` lists them for Frugal Deck.
+- The band above the prompt follows the chat language (English or Spanish). Click or press 1-3 to sign in, hide in this chat, or hide everywhere. Without mods, `systemMessage` is the fallback.
+- A model does not learn from corrections; only what stays in its context holds. When your message corrects how it works ("I told you", "from now on", "te dije"), it is asked to save that as one short feedback memory, so later chats keep it.
+- `MEMORY.md` loads into every chat. On the first message, an index over 40 lines or 5000 characters gets a reminder to merge duplicates and drop stale entries.
+- The plan module researches 3-5 similar products on the web before the interview and asks for 1-3 examples you like.
+- `python accounts/server.py selftest` passes with `FRUGAL_ONLY` or `FRUGAL_ROLES` set.
+
+<details>
+<summary>Older versions</summary>
+
+**1.1.4**: Chats keep the user's language and the project's rules, also after a handoff. Measured on 268 chats since December 5: 46 of 76 handoffs were written in English, even though 80 of the chats were in Spanish, and chats that started from them switched to English.
 - Replies follow the language of the user's own messages. Pasted text, files and tool output in another language no longer change it.
 - Handoff blocks write their contents in the chat's language and carry a `Language:` line. A new chat started from one replies in that language.
 - A handoff names the project's `CLAUDE.md` and `AGENTS.md` by path instead of copying their rules. Handoffs had a median of 429 words.
@@ -136,9 +149,6 @@ Chats keep the user's language and the project's rules, also after a handoff. Me
 - A delegate whose usage limit is reached, or whose login expired (`401`), is set aside for every kind of job instead of being picked again.
 - A delegate call with a folder that does not exist returns an error naming it instead of crashing.
 - Three short rules for Monitor, background and Windows shell commands, from the tool errors seen most often.
-
-<details>
-<summary>Older versions</summary>
 
 **1.1.3**: Frugal detects more account plans by itself and adds OpenRouter and DeepSeek keys with one command. It also fixes three ways delegated jobs failed.
 - Grok's plan comes from `~/.grok/settings_cache.json`. Claude, Codex and Grok plans update when you sign in again.
