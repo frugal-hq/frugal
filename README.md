@@ -10,7 +10,7 @@
 <p align="center">A low-token working mode for Claude Code.</p>
 
 <p align="center">
-  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.6-blue" alt="Version 1.1.6"></a>
+  <a href="#versions"><img src="https://img.shields.io/badge/version-1.1.7-blue" alt="Version 1.1.7"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/frugal-hq/frugal" alt="License: MIT"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin"></a>
 </p>
