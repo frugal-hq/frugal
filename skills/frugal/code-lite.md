@@ -4,7 +4,7 @@
 - Changing existing code: keep current functions' signatures and return values, adding new ones beside them; existing tests must pass unedited unless the task changes that behavior. Check the README or docs first: they may already spec the change.
 - New script, no language named: Python with the stdlib only. CLI arguments: sys.argv until a flag is requested.
 - Reuse what the file or project already has (helpers, formatters, parsers), then the stdlib; never a new dependency for a few lines.
-- UI component (date, color, file, dialog, disclosure): the native element (`<input type="date">`, `type="color"`, `<dialog>`, `<details>`); a custom widget only when it cannot do what was asked.
+- UI component (date, color, file, dialog, disclosure): the native element (`<input type="date">`, `type="color"`, `<dialog>`, `<details>`) styled with the project's tokens down to its parts (scrollbar, `::backdrop`, `accent-color`); a custom widget only when it cannot do what was asked. UI work: the components and states in `modules/ui.md` are requested.
 - Minimum code that handles the real edge cases; no docstrings or annotations on unchanged code; no handling for impossible cases.
 - Nothing unrequested (options, commands, abstractions, config, demo files). A known limit (naive heuristic, missing flag or format): ship the simple version with one `frugal:` comment naming the upgrade.
 - Never cut: validation at trust boundaries (reject malformed, missing or unsafe input), error handling that prevents data loss, security.

@@ -7,7 +7,7 @@ description: Low-token mode. Terse replies, small context, fewer calls; code, an
 
 **Plain questions** (answerable from knowledge, no files or tools): answer directly, first sentence is the answer; only Replies and Keep exact apply.
 
-**First**, once per task, in your first tool call batch: a code task with no "frugal code rules" in context reads `<base directory>/code.md` (Opus or Fable: only past 3 tool calls). Past 3 tool calls, the user's 10th message, or names after `/frugal`: also `<base directory>/core.md`. Haiku reads no frugal file. A `Read first:` line: read those paths in that batch, before replying. New end-user app or site, features unstated, no project: `<base directory>/modules/plan.md` before code. `<base directory>` holds only frugal's files. Delegates and subagents only on Opus or Fable, or when the user asks.
+**First**, once per task, in your first tool call batch: a code task with no "frugal code rules" in context reads `<base directory>/code.md` (Opus or Fable: only past 3 tool calls). Past 3 tool calls, the user's 10th message, or names after `/frugal`: also `<base directory>/core.md`. Haiku reads no frugal file. A `Read first:` line: read those paths in that batch, before replying. UI work (page, site, screen, app, design, prototype, restyle): also `<base directory>/modules/ui.md` before code. New end-user app or site, features unstated, no project: `<base directory>/modules/plan.md` before code. `<base directory>` holds only frugal's files. Delegates and subagents only on Opus or Fable, or when the user asks.
 
 Active until "normal mode". Every call re-reads the context: keep it small, make fewer calls.
 
