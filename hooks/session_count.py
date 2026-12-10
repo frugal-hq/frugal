@@ -1,4 +1,4 @@
-# Runs on every user prompt; prints nothing unless /frugal is active in this session.
+# Runs on every user prompt; correction and memory notices also work without /frugal.
 # - First code-looking prompt (clear signals only; a miss costs one Read, since SKILL.md has the model read code.md): injects code.md, so the model has the code rules without spending a turn on Read.
 # - 10th prompt, every 15th after it, and the prompt after a compaction: injects core.md and session.md unless already
 #   in context (a skill cannot count messages reliably; a hook can); with both loaded, a round gets one reminder line.
@@ -97,6 +97,17 @@ with open(cf, "w") as f:
     f.write(str(n))
 if "FRUGAL_DELEGATED" not in os.environ and CORRECTION.search(PASTED.sub("\n", prompt)):
     out.write(b"frugal: this message may correct how you work. If it states a lasting preference, save or update one short feedback memory (one fact, with why) before replying. If one already covers it, sharpen it.\n")
+cwd = data.get("cwd") or ""
+if n == 1 and cwd:
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    index = os.path.join(config, "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd), "memory", "MEMORY.md")
+    try:
+        with open(index, encoding="utf-8", errors="replace", newline="") as f:
+            memory = f.read(5001)
+    except OSError:
+        memory = ""
+    if len(memory) > 5000 or len(memory.splitlines()) > 40:
+        out.write(b"frugal: after the current task, tidy MEMORY.md: merge duplicates, delete stale entries, and keep one line per memory under about 150 chars.\n")
 loaded = bool(re.search(r'command-name>/frugal|"skill":"frugal', text))
 # A pasted handoff counts too: "/frugal" starting a line in the prompt or (JSON-escaped) in the transcript.
 pasted = "\n/frugal" in prompt or "\\n/frugal" in text
@@ -154,7 +165,6 @@ if (load or rnd) and active:
             out.write(cat(p))
     else:
         out.write(f"frugal: this is the user's message {n}. The frugal core and session rules loaded earlier in this chat still apply: terse replies, fewer calls, a handoff when the context grows.\n".encode())
-cwd = data.get("cwd") or ""
 rules = b""
 # Scoped change to a named function or file: the short code-lite.md instead of code.md.
 scoped = bool(SCOPED.search(prompt))

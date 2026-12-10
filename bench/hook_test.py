@@ -33,7 +33,7 @@ def run(tmp, n, prompt, *lines, cwd=None, delegated=False):
         f.writelines(json.dumps(x, separators=(",", ":")) + "\n" for x in lines)  # compact, as Claude Code writes them
     with open(os.path.join(tmp, "count-" + sid), "w") as f:
         f.write(str(n - 1))
-    env = {**os.environ, "CLAUDE_PLUGIN_ROOT": ROOT, "CLAUDE_PLUGIN_DATA": tmp}
+    env = {**os.environ, "CLAUDE_PLUGIN_ROOT": ROOT, "CLAUDE_PLUGIN_DATA": tmp, "CLAUDE_CONFIG_DIR": tmp}
     env.pop("FRUGAL_DELEGATED", None)
     if delegated:
         env["FRUGAL_DELEGATED"] = "1"
@@ -66,6 +66,17 @@ if __name__ == "__main__":
         language_notice = "frugal: reply in es unless the user writes in another language.\n"
         fallback = "frugal: until the code rules load,"
         correction = "frugal: this message may correct how you work."
+        memory_notice = "frugal: after the current task, tidy MEMORY.md"
+        for name, memory in (("Frugal Deck_Sessions", "x\n" * 41), ("long", "x" * 5001),
+                             ("small", "x\n"), ("limit", ("x" * 124 + "\n") * 40)):
+            cwd = os.path.join(tmp, name)
+            os.mkdir(cwd)
+            slug = "".join(c if c.isalnum() else "-" for c in cwd)
+            directory = os.path.join(tmp, "projects", slug, "memory")
+            os.makedirs(directory)
+            with open(os.path.join(directory, "MEMORY.md"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(memory)
+        many_lines = os.path.join(tmp, "Frugal Deck_Sessions")
         cases = [
             ("pasted handoff with language", run(tmp, 1, handoff + "Language: es\n", CODE) == handoff_notice + language_notice),
             ("pasted handoff without language", run(tmp, 1, handoff, CODE) == handoff_notice),
@@ -83,6 +94,12 @@ if __name__ == "__main__":
             ("correction in fenced code", run(tmp, 1, "Review this:\n```text\nI told you to use bullets.\n````\nThanks.") == ""),
             ("correction in indented code", run(tmp, 1, "Review this:\n\n    Sample output. I told you to use bullets.") == ""),
             ("delegated correction", run(tmp, 1, "I told you to use bullets.", delegated=True) == ""),
+            ("memory over 40 lines on first prompt", run(tmp, 1, "hi", cwd=many_lines).startswith(memory_notice)),
+            ("memory over 40 lines on second prompt", run(tmp, 2, "hi", cwd=many_lines) == ""),
+            ("memory over 5000 chars", run(tmp, 1, "hi", cwd=os.path.join(tmp, "long")).startswith(memory_notice)),
+            ("memory under both limits", run(tmp, 1, "hi", cwd=os.path.join(tmp, "small")) == ""),
+            ("memory at both limits", run(tmp, 1, "hi", cwd=os.path.join(tmp, "limit")) == ""),
+            ("missing memory index", run(tmp, 1, "hi", cwd=empty) == ""),
             # Rules: the first round loads what is missing; later rounds get one line; a compaction reloads them.
             ("round 10 loads both", has(run(tmp, 10, "hi", LOADED), "# Frugal: core", "# Frugal: session")),
             ("round 10 skips core already read", (lambda o: "# Frugal: session" in o and "# Frugal: core" not in o)(run(tmp, 10, "hi", LOADED, CORE))),
