@@ -7,6 +7,7 @@ One file, stdlib only, four roles:
   server.py hook-stop       Stop hook (Claude Desktop only): a side agent reads the session and may wake Claude with a heads-up
   server.py list | plan <id> <free|basic|paid|auto> | add <claude|codex|grok> <id> | add antigravity <id> [--paid] | add opencode <id> <provider/model> | add api <id> <provider> <model> [--limit <usd> <day|week|month|quarter|year>] [--paid] | add <openrouter|deepseek> [<key>] | limit <id> <usd> <period> | limit <id> off | providers | training [off|all|some <id>...] | opencode-training <on|off> | remove <id> | login <id> | status <id> | login-command <id> | ranking | selftest
   server.py hook-gate       PreToolUse: wait for a free shell slot and RAM under the performance mode (no accounts required)
+  server.py notice dismiss <id> [--all | --session <sid>] | notice undismiss <id> | notice list --json
   server.py perf status | set <mode> | profile | reap [--kill]
 With no ready account, or FRUGAL_NO_ACCOUNTS set, delegate stays off and subagents run only from Opus or Fable, on Sonnet or Haiku.
 Performance modes are separate: they apply with no accounts, from ~/.frugal/performance.json (missing means balanced).
@@ -1225,7 +1226,42 @@ def name(i):
 
 
 def relogin(ids):
-    return "".join(f"frugal: secondary account {name(i)} is logged out; tell the user to run `/frugal:accounts login {i}`.\n" for i in ids)
+    return "\n".join(f"frugal: secondary account {name(i)} needs login: /frugal:accounts login {i}. Hide: /frugal:accounts dismiss {i}" for i in ids)
+
+
+@file_lock()
+def clear_dismissal(aid):
+    path = DIR / "notices.json"
+    notices = read_json(path) or {}
+    entry = notices.get(aid, {})
+    if "global" in entry or "sessions" in entry:
+        entry.pop("global", None)
+        entry.pop("sessions", None)
+        write_json(path, notices)
+
+
+def notice_scope(entry, sid):
+    return "global" if entry.get("global") else "session" if sid in entry.get("sessions", []) else None
+
+
+def login_notices(sid):
+    if not sid or not any(a.get("needs_login") for a in load()["accounts"]):
+        return ""
+    with file_lock():
+        path = DIR / "notices.json"
+        notices, ids = read_json(path) or {}, []
+        for a in load()["accounts"]:
+            if not a.get("needs_login") or a.get("kind") not in RULES:
+                continue
+            i = a["id"]
+            entry = notices.setdefault(i, {})
+            if notice_scope(entry, sid) or sid in entry.get("shown", []):
+                continue
+            entry.setdefault("shown", []).append(sid)
+            ids.append(i)
+        if ids:
+            write_json(path, notices)
+    return relogin(ids)
 
 
 def failed_try(job, a, model, code, began, reason, cause):
@@ -1256,7 +1292,7 @@ def diff_of(cwd, files):
 def review(task, files, editor, cwd, mcp=()):
     """One light read-only look at a finished edit; returns the lines to append to its reply. Only a cancel gets out of it."""
     # frugal: files are those changed since the job began, so edits running in parallel in one tree show in each other's review.
-    outer, job, status, line, notice = getattr(TL, "job", None), None, "failed", "Review: skipped", ""
+    outer, job, status, line = getattr(TL, "job", None), None, "failed", "Review: skipped"
     try:
         data = load()
         # a task on a restricted MCP server keeps to the account kinds that server allows; the review passes no servers, so it stays out
@@ -1274,7 +1310,6 @@ def review(task, files, editor, cwd, mcp=()):
         reply = brief(f"Review a finished edit. Read only: change no file.\n\nThe task was:\n{task}\n\n`git diff` of the files it touched:\n{diff}\n\n"
                       "Reply exactly 'ok' or 'fix:' then up to 10 lines path:line issue. Only real bugs or unmet goal, no style.",
                       "search", None, "light", None, cwd, job=job)
-        notice = "".join(re.findall(r"^frugal: secondary account .* is logged out.*\n", reply, re.M))
         if m := re.search(r"^Done by [^\n]*\n(.*)", reply, re.M | re.S):
             said = m[1].strip()
             issues = [x.strip() for x in said[4:].splitlines() if x.strip()][:10] if said.lower().startswith("fix:") else []
@@ -1297,7 +1332,7 @@ def review(task, files, editor, cwd, mcp=()):
             else:
                 entry.pop("cause", None)
             log_job(entry)
-    return notice + line
+    return line
 
 
 def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
@@ -1322,7 +1357,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
     if level not in LEVELS and kind == "edit" and len(text) > 2500:
         level = "heavy"  # a long edit brief is multi-file work: on the standard level it ran past 10 minutes and started over
     raw = kind == "note"  # a heads-up check wants the bare answer, or "" when no account answered
-    failure, tried, relog, failed_kinds, check_fails = "", [], [], set(), set()
+    failure, tried, failed_kinds, check_fails = "", [], set(), set()
     spent, escalate = 0, False  # spent: tries of a strong account that failed slowly; escalate: a weak account failed the work
     start = touched(cwd) if kind == "edit" else {}
     if check:
@@ -1418,7 +1453,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                                 if x["id"] == a["id"]:
                                     x["slow_day"] = today()
                             save(data)
-                    return (f"{relogin(relog)}frugal: {a['id']} timed out after changing {', '.join(left[:30])}, untested. "
+                    return (f"frugal: {a['id']} timed out after changing {', '.join(left[:30])}, untested. "
                             "Review that diff here, then finish it here or delegate the rest, saying what is already done.")
                 code, out = 0, "The agent timed out, but the check passed."
         finally:
@@ -1450,7 +1485,6 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                             google_free = x["id"], manual if manual in PLAN_TOP else "free"
                     if AUTH.search(failure_output):
                         x["needs_login"] = True
-                        relog.append(a["id"])
                     elif code != 0 and CONFIG.search(out + err):
                         x["exhausted_until"] = time.time() + HOUR
                         x["bench_reason"] = "config"
@@ -1479,7 +1513,6 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             record_plan(*google_free, "google-429")
         if refresh_plan is not None:
             refresh_key_plan(refresh_plan, force=True)
-        notice = relogin(relog)
         label = f"{name(a['id'])} ({', '.join(filter(None, [model, f'{eff} effort' if eff else None]))})"
         if cli_failed:
             failure = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", err.strip() or out.strip() or f"exit {code}").split())[-400:]
@@ -1498,7 +1531,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
         if check:
             c, tail = timeout_check or run_check(check, cwd)
             if env_failure(c, tail):
-                return f"{notice}{do_here(check, c, tail, job)}\n\nChanges by {label}, untested:\n{out[:2000]}"
+                return f"{do_here(check, c, tail, job)}\n\nChanges by {label}, untested:\n{out[:2000]}"
             if c != 0:
                 failure = f"check `{check}` exited {c}: {tail[-400:]}"
                 if not CHECK_ERROR.search(tail):
@@ -1520,7 +1553,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
                     break
                 check_fails.add(check_failure)
                 continue
-            return reviewed(f"{notice}Done by {label}; check `{check}` exited 0, passed:\n{tail[-300:]}\n\nAgent notes:\n{out[:2000]}")
+            return reviewed(f"Done by {label}; check `{check}` exited 0, passed:\n{tail[-300:]}\n\nAgent notes:\n{out[:2000]}")
         if raw:
             return out
         if kind == "edit" and not changes():  # a brief the agent never acted on (agy got none) is no done edit
@@ -1530,7 +1563,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
             spent += a["kind"] in STRONG_KINDS
             escalate = escalate or a["kind"] not in STRONG_KINDS
             continue
-        return reviewed(f"{notice}Done by {label}.\n{out[:2000]}")
+        return reviewed(f"Done by {label}.\n{out[:2000]}")
     if raw:
         return ""
     # Work a failed try left in the tree: without the list, the chat redid files that already existed.
@@ -1539,7 +1572,7 @@ def brief(text, kind, check, level, effort, cwd, mcp=(), job=None):
     if not tried:
         why = why_none(load(), servers, level)
         return f"frugal: no secondary account can take this{f' ({why})' if why else ''}. Do it here; on Opus or Fable, give the same brief to one Agent call (subagent_type general-purpose, model sonnet) instead."
-    return f"{relogin(relog)}frugal: no secondary account finished this{f' ({failure})' if failure else ''}.{changed} Do it here; on Opus or Fable, give the same brief to one Agent call (subagent_type general-purpose, model sonnet) instead."
+    return f"frugal: no secondary account finished this{f' ({failure})' if failure else ''}.{changed} Do it here; on Opus or Fable, give the same brief to one Agent call (subagent_type general-purpose, model sonnet) instead."
 
 
 SPEC = {
@@ -1779,10 +1812,13 @@ def hook_prompt(event):
         return ""
     if (m := re.match(r"\s*/frugal:heads-up\b(.*)", event.get("prompt", ""), re.S)):
         return heads_up_set(event.get("session_id", ""), m.group(1))
-    warn = relogin(a["id"] for a in load()["accounts"] if a.get("needs_login")).strip()
+    result = {}
     tip = opencode_tip()
-    parts = [warn, tip] if not active() else [rule(event), warn, tip]
-    return " ".join(p for p in parts if p)
+    if context := " ".join(filter(None, [rule(event) if active() else "", tip])):
+        result["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit", "additionalContext": context}
+    if notice := login_notices(event.get("session_id", "")):
+        result["systemMessage"] = notice
+    return json.dumps(result) if result else ""
 
 
 def prune():
@@ -2147,12 +2183,14 @@ def login(a):
     with file_lock():
         data = load()
         for x in data["accounts"]:
-            if x["id"] == a["id"] and a["kind"] != "opencode":  # OpenCode's free models need no login
+            if x["id"] == a["id"]:
                 if ok:
                     x.pop("needs_login", None)
-                else:
+                elif a["kind"] != "opencode":  # OpenCode's free models need no login
                     x["needs_login"] = True
         save(data)
+        if ok:
+            clear_dismissal(a["id"])
     who = f" as {email}" if email else ""
     if ok:
         return f"{a['id']} is signed in{who}; frugal can use it (run /mcp if it is the first account)."
@@ -2216,6 +2254,33 @@ def cli(args, *, locked=False):
     data = load()
     if args[:1] in ([], ["list"], ["ranking"], ["status"]):
         record_plans(data["accounts"], locked=locked)
+    if args[:1] == ["notice"]:
+        sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+        path = DIR / "notices.json"
+        if len(args) >= 3 and args[1] in ("dismiss", "undismiss"):
+            i = args[2]
+            if not any(a["id"] == i for a in data["accounts"]):
+                raise SystemExit(f"No account {i}.")
+            flags = args[3:]
+            with file_lock():
+                if args[1] == "undismiss" and not flags:
+                    clear_dismissal(i)
+                    return f"Restored login notices for {i}."
+                if args[1] == "dismiss" and (flags in ([], ["--all"]) or len(flags) == 2 and flags[0] == "--session"):
+                    notices = read_json(path) or {}
+                    entry = notices.setdefault(i, {})
+                    if flags == ["--all"]:
+                        entry["global"] = True
+                    else:
+                        sid = flags[1] if flags else sid
+                        if not re.fullmatch(r"[A-Za-z0-9_-]+", sid or ""):
+                            raise SystemExit("No valid session id. Use --session <sid> or --all.")
+                        sessions = entry.setdefault("sessions", [])
+                        if sid not in sessions:
+                            sessions.append(sid)
+                    write_json(path, notices)
+                    return f"Dismissed login notices for {i} {'in all chats' if flags == ['--all'] else 'in this chat'}."
+        raise SystemExit(__doc__)
     if args[:1] == ["list"] or not args:
         plans = read_plans()
         rows = [f"{a['id']}: {KEY_NAMES.get(a.get('provider'), a['kind'])}{f" {a['model']}" if a.get('model') else ''}{' (off)' if not a.get('enabled', True) else ''}, used today {a.get('used', 0) if a.get('day') == today() else 0}"
@@ -2276,6 +2341,7 @@ def cli(args, *, locked=False):
         ok = logged_in(a)[0]
         if ok and a.pop("needs_login", None):
             save(data)  # Deck signs in in its own terminal; status puts that account back in the pool.
+            clear_dismissal(a["id"])
         return json.dumps({"id": a["id"], "kind": a["kind"], "installed": bool(which("agy" if a["kind"] == "antigravity" else agent(a["kind"]))), "loggedIn": ok})
     key = None
     if args[0] == "add" and len(args) in (2, 3) and args[1] in KEY_NAMES:  # an api account named after its provider
@@ -2605,6 +2671,33 @@ def selftest():
             calls = []
             quiet = lambda argv, timeout, **kw: (0, "", "")  # no CLI runs for real
             g["run_tree"] = quiet
+            accounts = [{"id": f"out-{kind}", "kind": kind, "needs_login": True} for kind in RULES]
+            api = next(a for a in accounts if a["kind"] == "api")
+            api.update(provider="test-provider", data_dir=str(DIR))
+            save({"accounts": [*accounts, {"id": "notice-ready", "kind": "claude"}]})
+            ev = {"session_id": "notice-chat", "prompt": "hello"}
+            cli(["notice", "dismiss", "out-codex", "--session", ev["session_id"]])
+            cli(["notice", "dismiss", "out-grok", "--all"])
+            rows = {row["id"]: row for row in json.loads(cli(["notice", "list", "--json"]))}
+            assert set(rows) == {a["id"] for a in accounts}
+            assert rows["out-grok"]["dismissed"] == "global" and rows["out-api"]["provider"] == "test-provider"
+            new = json.loads(hook_prompt(ev))
+            assert "needs login:" not in new["hookSpecificOutput"]["additionalContext"]
+            assert new["systemMessage"].splitlines() == [
+                f"frugal: secondary account {name(i)} needs login: /frugal:accounts login {i}. Hide: /frugal:accounts dismiss {i}"
+                for i in rows if i not in ("out-codex", "out-grok")]
+            assert "systemMessage" not in json.loads(hook_prompt(ev) or "{}")
+            assert "login out-codex." in json.loads(hook_prompt({**ev, "session_id": "another-chat"}))["systemMessage"]
+            cli(["notice", "undismiss", "out-grok"])
+            assert "login out-grok." in json.loads(hook_prompt(ev))["systemMessage"]
+            cli(["notice", "dismiss", "out-api", "--all"])
+            (DIR / "key").write_text("test-key\n", encoding="utf-8")
+            assert "is signed in" in g["login"](api)
+            assert read_json(DIR / "notices.json")["out-api"] == {"shown": ["notice-chat", "another-chat"]}
+            assert "out-api" not in cli(["notice", "list", "--json"])
+            (DIR / "key").unlink()
+            (DIR / "notices.json").unlink()
+            FILE.unlink()
             assert AUTH.search("This client is no longer supported for Gemini Code Assist for individuals") and AUTH.search("IneligibleTier")
             for bad in (["add", "gemini", "gx"], ["add", "antigravity", "ax", "--google"], ["add", "antigravity", "ax", "--paid", "x"]):  # gemini: legacy kind, gone
                 try:
@@ -3575,7 +3668,7 @@ def selftest():
                       (1, "", "unexpected status 401 Unauthorized"), (0, "ok", "")]
         job = {"kind": "review", "editor": "ed"}
         began = time.time()
-        assert brief("review", "search", None, "light", None, ".", job=job).startswith(relogin(["cx"]) + "Done by ed"), job
+        assert brief("review", "search", None, "light", None, ".", job=job).startswith("Done by ed"), job
         assert tries == [(cli, REVIEW_TIMEOUT) for cli in ("grok", "codex", "claude")], tries
         assert [f["cause"] for f in job["failures"]] == ["account", "account"], job
         grok, codex, _ = load()["accounts"]
@@ -3735,6 +3828,7 @@ if __name__ == "__main__":
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
     elif cmd[0] == "selftest":
         saved_paths = DIR, FILE, HEADS_UP, JOBS
+        saved_env = {k: os.environ.pop(k, None) for k in (ONLY, ROLES, DELEGATED, NO_ACCOUNTS)}
         try:
             with tempfile.TemporaryDirectory() as folder:
                 DIR = Path(folder)
@@ -3742,5 +3836,6 @@ if __name__ == "__main__":
                 print(selftest())
         finally:
             DIR, FILE, HEADS_UP, JOBS = saved_paths
+            os.environ.update({k: v for k, v in saved_env.items() if v is not None})
     else:
         run_cli_command(cmd)

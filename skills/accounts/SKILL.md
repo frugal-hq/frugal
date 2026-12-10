@@ -1,6 +1,6 @@
 ---
 name: accounts
-description: Set up secondary Claude, Codex, Grok, Antigravity, OpenCode or API-key (Gemini and other providers) accounts that take frugal's delegated work, so the main account's limits last. Use when the user asks to add, list, remove or log in a secondary account, or asks why delegation is off.
+description: Set up secondary Claude, Codex, Grok, Antigravity, OpenCode or API-key (Gemini and other providers) accounts that take frugal's delegated work, so the main account's limits last. Use when the user asks to add, list, remove or log in a secondary account, dismiss a login notice, or asks why delegation is off.
 ---
 
 # frugal: secondary accounts
@@ -22,7 +22,10 @@ Interactive sign-ins open a terminal that closes itself when the login ends, the
 - Set or clear the spend limit of an api account: `python "<base>/../../accounts/server.py" limit <id> <usd> <day|week|month|quarter|year>` or `limit <id> off`. Ask the user for the amount; never pick one for them.
 - Unpaid google api keys, unpaid Antigravity accounts and OpenCode models that may train on what they receive (Big Pickle, MiMo, Flint, Iceman, Inkling, Nemotron) are blocked by default. Show the setting and those accounts: `python "<base>/../../accounts/server.py" training` (JSON: `mode`, `allowed`, `candidates` with a reason each). Allow all of them: `training all`; only some: `training some <id> [<id>...]`; block again: `training off`. Frugal Deck's Settings set the same. `opencode-training on|off` still works as `training all|off`. Only the user decides this: ask before allowing any.
 - Log in again: `python "<base>/../../accounts/server.py" login <id>`
+- Hide a login notice with `/frugal:accounts dismiss <id>`. Offer "Log in now", "This chat", and "All chats" in that order. "Log in now" runs the normal login flow for that id and skips dismissal. For this chat, run `python "<base>/../../accounts/server.py" notice dismiss <id>` (uses `CLAUDE_CODE_SESSION_ID`, or pass `--session <sid>`). For all chats, pass `--all`. Run `notice undismiss <id>` to clear both scopes. A successful login clears the account's dismissals.
 - Remove: `python "<base>/../../accounts/server.py" remove <id>`
+
+Login notices appear once per chat per account. Frugal Deck can read `~/.frugal/notices.json`, keyed by account id, with `global` and `sessions` for dismissals and `shown` for session ids already notified. `python "<base>/../../accounts/server.py" notice list --json` returns every account needing login, including `id`, `kind`, `provider`, `name`, and `dismissed` (`"global"`, `"session"` for the current session, or `null`).
 
 After the first account is added, the `delegate` tool appears in the next session (or after `/mcp` reconnects the frugal server).
 
