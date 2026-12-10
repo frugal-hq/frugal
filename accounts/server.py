@@ -1797,19 +1797,18 @@ def prune():
 
 def rule(event):
     sid = event.get("session_id", "")
-    s = read_state(sid)
-    if not s:
-        prune()  # once per new session: state files of week-old sessions
     ids = ", ".join(a["id"] for a in ready(load()["accounts"]))
-    first = s.get("announced") != ids
-    DIR.mkdir(exist_ok=True)
     p = event.get("prompt") or ""
     p = (re.search(r"<command-args>(.*?)(</command-args>|$)", p, re.S) or [p, p])[1].strip()
-    state(sid).write_text(json.dumps({**s, "announced": ids, "reads": 0, "shell": 0, "edits": 0, "delegated": 0, "agent": False,
-                                      "request": " ".join(p.split())[:500], "files": []}), encoding="utf-8")
+    with file_lock():
+        s = read_state(sid)
+        if not s:
+            prune()  # once per new session: state files of week-old sessions
+        state(sid).write_text(json.dumps({**s, "announced": ids, "reads": 0, "shell": 0, "edits": 0, "delegated": 0, "agent": False,
+                                          "request": " ".join(p.split())[:500], "files": [], "pre_read": False}), encoding="utf-8")
     if small(event):
         return ""
-    if first:
+    if s.get("announced") != ids:
         # The first prompt comes before any reply, so the model is not known yet: the model reads which half applies.
         only = deck_only()
         return (f"frugal: secondary accounts are set up. On Opus or Fable, delegate every bounded task with {TOOL}, level per task; "
@@ -1882,6 +1881,11 @@ def gate(event):
             if inp.get("model") not in ("sonnet", "haiku"):
                 return "frugal: call Agent again with model \"sonnet\" for edits and code, or \"haiku\" for search and reading.", None
         return None, None
+    return gate_active(event, sid, tool, inp, edit)
+
+
+@file_lock()
+def gate_active(event, sid, tool, inp, edit):
     s = read_state(sid)
     reason = note = None
     # A denied read is repeated with the whole context re-read, so past the budget a read gets a note, and only one denial at
@@ -1932,7 +1936,6 @@ def gate(event):
                   "delegates read files, run bash and fetch the web, and take this session's MCP servers named in \"mcp\" (read-only tools).") if not tries else (
                   f"frugal: still send it to {TOOL}: file reads, bash, web and this session's read-only MCP tools all work there. "
                   "Call Agent a third time only if it needs what a delegate lacks (an MCP tool that writes, or this conversation's context); then it goes through.")
-    DIR.mkdir(exist_ok=True)
     state(sid).write_text(json.dumps(s), encoding="utf-8")
     return reason, note
 
@@ -1972,13 +1975,12 @@ def heads_up_set(sid, arg):
     if words not in (["on"], ["off"], ["on", "all"], ["off", "all"]):
         return "frugal: /frugal:heads-up takes on, off, on all or off all. Tell the user that in one line."
     off = words[0] == "off"
-    if words[1:]:
-        with file_lock():
+    with file_lock():
+        if words[1:]:
             save_heads_up({**heads_up(), "off": off})
-    s = read_state(sid)
-    s["heads_up_off"] = off
-    DIR.mkdir(exist_ok=True)
-    state(sid).write_text(json.dumps(s), encoding="utf-8")
+        s = read_state(sid)
+        s["heads_up_off"] = off
+        state(sid).write_text(json.dumps(s), encoding="utf-8")
     return (f"frugal: heads-up notes are now {'off' if off else 'on'} {'in every session' if words[1:] else 'for this session'}. "
             "Confirm that to the user in one line.")
 
@@ -2026,17 +2028,19 @@ def hook_stop(event):
     text, calls = transcript(event.get("transcript_path"))
     if calls < HEADS_UP_CALLS:
         return None
-    s["heads_up_checks"] = s.get("heads_up_checks", 0) + 1
-    state(sid).write_text(json.dumps(s), encoding="utf-8")
+    with file_lock():
+        s = read_state(sid)
+        s["heads_up_checks"] = s.get("heads_up_checks", 0) + 1
+        state(sid).write_text(json.dumps(s), encoding="utf-8")
     seen = g.get("seen", [])
     ask = HEADS_UP_ASK + ("\n\nAlready shown, do not repeat:" + "".join(f"\n- {n}" for n in seen[-10:]) if seen else "")
     note = brief(f"{ask}\n\nTranscript:\n{text}", "note", None, None, None, event.get("cwd") or os.getcwd()).strip()
     if not note or re.match(r"none\b", note, re.I) or note in seen:
         return None
-    s = read_state(sid)  # the check took a while; keep what other hooks wrote meanwhile
-    s["heads_up_shown"] = s.get("heads_up_shown", 0) + 1
-    state(sid).write_text(json.dumps(s), encoding="utf-8")
     with file_lock():
+        s = read_state(sid)  # the check took a while; keep what other hooks wrote meanwhile
+        s["heads_up_shown"] = s.get("heads_up_shown", 0) + 1
+        state(sid).write_text(json.dumps(s), encoding="utf-8")
         save_heads_up({**heads_up(), "seen": [*heads_up().get("seen", []), note][-30:]})
     return note
 
