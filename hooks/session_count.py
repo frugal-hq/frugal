@@ -29,6 +29,22 @@ PROJECT = {"package.json", "pyproject.toml", "requirements.txt", "setup.py", "go
 SRC = r'\.(?:py|ts|tsx|js|jsx|go|rs|java|cs|rb|php|kt|cpp|c|h|sql|sh|css|html)'
 SCOPED = re.compile(r'`[A-Za-z_][\w.]*\([^`]*\)`|\bin (the existing )?`[\w./-]+' + SRC + r'`|\bin the existing [\w./-]+' + SRC + r'\b')
 EXTS = (".csproj", ".sln", ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java", ".cs", ".rb", ".php")
+PASTED = re.compile(
+    r'<pasted_content\b[^>]*>[\s\S]*?(?:</pasted_content>|\Z)'
+    r'|^ {0,3}(?P<fence>(?P<marker>[`~])(?P=marker){2,})[^\r\n]*\r?\n'
+    r'[\s\S]*?(?:^ {0,3}(?P=fence)(?P=marker)*[ \t]*(?=\r?$)|\Z)'
+    r'|^/frugal(?=[: \t\r\n]|$)[^\r\n]*\r?\n(?=(?:Goal|Language):)[\s\S]*?(?:^Usage:[^\r\n]*|\Z)'
+    r'|^(?: {4}|\t)[^\r\n]*|`[^`\r\n]+`', re.I | re.M)
+CORRECTION = re.compile(
+    r'(?:^|[.!?][ \t]+) {0,3}[¿¡]?(?:no,[ \t]+)?(?:'
+    r'(?:ya )?te (?:lo )?dije|otra vez lo mismo|no vuelvas a|deja de|nunca m[aá]s'
+    r'|cu[aá]ntas veces (?:te (?:lo )?(?:he dicho|dije)|(?:tengo que|debo) (?:decirte|pedirte|repetirte))'
+    r'|de ahora en adelante|a partir de ahora|recuerda que (?:prefiero|(?:no )?quiero que|(?:no )?debes|tienes que)'
+    r'|siempre que (?:te pida|me respondas|me contestes)'
+    r'|I (?:already )?told you|I already said|stop doing|don[\'’]t ever'
+    r'|how many times (?:do I have to|must I|have I) (?:tell|told|ask|asked|remind|reminded) you'
+    r"|from now on|remember that (?:I (?:prefer|want you to|don['’]t (?:like|want))|you (?:should|must|need to))"
+    r'|next time(?=,| (?:please|use|ask|keep|include|check|don[\'’]t|reply|answer)\b))\b', re.I | re.M)
 
 raw = sys.stdin.buffer.read().decode("utf-8")
 data = json.loads(raw)
@@ -79,6 +95,8 @@ except OSError:
 n = max(n, typed)
 with open(cf, "w") as f:
     f.write(str(n))
+if "FRUGAL_DELEGATED" not in os.environ and CORRECTION.search(PASTED.sub("\n", prompt)):
+    out.write(b"frugal: this message may correct how you work. If it states a lasting preference, save or update one short feedback memory (one fact, with why) before replying. If one already covers it, sharpen it.\n")
 loaded = bool(re.search(r'command-name>/frugal|"skill":"frugal', text))
 # A pasted handoff counts too: "/frugal" starting a line in the prompt or (JSON-escaped) in the transcript.
 pasted = "\n/frugal" in prompt or "\\n/frugal" in text

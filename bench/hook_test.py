@@ -26,7 +26,7 @@ def notice(k):
     return {"attachment": {"hookEvent": "UserPromptSubmit", "content": f"frugal: the context is about {k}k tokens"}}
 
 
-def run(tmp, n, prompt, *lines, cwd=None):
+def run(tmp, n, prompt, *lines, cwd=None, delegated=False):
     sid = f"s{abs(hash((n, prompt, json.dumps(lines))))}"
     path = os.path.join(tmp, sid + ".jsonl").replace("\\", "/")
     with open(path, "w", encoding="utf-8") as f:
@@ -34,6 +34,9 @@ def run(tmp, n, prompt, *lines, cwd=None):
     with open(os.path.join(tmp, "count-" + sid), "w") as f:
         f.write(str(n - 1))
     env = {**os.environ, "CLAUDE_PLUGIN_ROOT": ROOT, "CLAUDE_PLUGIN_DATA": tmp}
+    env.pop("FRUGAL_DELEGATED", None)
+    if delegated:
+        env["FRUGAL_DELEGATED"] = "1"
     stdin = json.dumps({"session_id": sid, "transcript_path": path, "prompt": prompt, "cwd": cwd}, ensure_ascii=False)
     return subprocess.run([sys.executable, os.path.join(ROOT, "hooks", "session_count.py")], input=stdin, env=env,
                           capture_output=True, text=True, encoding="utf-8", check=True).stdout
@@ -62,11 +65,24 @@ if __name__ == "__main__":
         handoff_notice = 'frugal: the pasted text has a /frugal line, which does not run as a command. Before anything else, call Skill frugal:frugal with args "", then answer the user.\n'
         language_notice = "frugal: reply in es unless the user writes in another language.\n"
         fallback = "frugal: until the code rules load,"
+        correction = "frugal: this message may correct how you work."
         cases = [
             ("pasted handoff with language", run(tmp, 1, handoff + "Language: es\n", CODE) == handoff_notice + language_notice),
             ("pasted handoff without language", run(tmp, 1, handoff, CODE) == handoff_notice),
             ("bare handoff with language", run(tmp, 1, (handoff[1:] + "Language: es\n").replace("\n", "\r\n"), CODE) == language_notice),
             ("handoff from a past prompt does not reassert language", run(tmp, 2, "Continue", LOADED, CODE, {"prompt": handoff + "Language: es\n"}) == ""),
+            ("Spanish correction", run(tmp, 1, "YA TE LO DIJE: nunca cambies mis citas.").startswith(correction)),
+            ("English corrections emit one notice", run(tmp, 1, "I already said to keep my wording. From now on, ask first.", LOADED, CODE).count(correction) == 1),
+            ("reminder about a lasting preference", run(tmp, 1, "Remember that I don’t like long answers.").startswith(correction)),
+            ("plain request", run(tmp, 1, "Please summarize these notes.") == ""),
+            ("plain how-many-times question", run(tmp, 1, "How many times did I call last week?") == ""),
+            ("plain factual reminder", run(tmp, 1, "Remember that the meeting is at noon.") == ""),
+            ("pasted content only", run(tmp, 1, "Summarize this:\n<pasted_content>I told you to use bullets.</pasted_content>") == ""),
+            ("typed correction after pasted content", run(tmp, 1, "<pasted_content>Notes</pasted_content>\nNext time, keep the dates.").startswith(correction)),
+            ("correction in pasted handoff", run(tmp, 1, handoff + "Pending:\nYa te dije que conserves las citas.\n", CODE) == handoff_notice),
+            ("correction in fenced code", run(tmp, 1, "Review this:\n```text\nI told you to use bullets.\n````\nThanks.") == ""),
+            ("correction in indented code", run(tmp, 1, "Review this:\n\n    Sample output. I told you to use bullets.") == ""),
+            ("delegated correction", run(tmp, 1, "I told you to use bullets.", delegated=True) == ""),
             # Rules: the first round loads what is missing; later rounds get one line; a compaction reloads them.
             ("round 10 loads both", has(run(tmp, 10, "hi", LOADED), "# Frugal: core", "# Frugal: session")),
             ("round 10 skips core already read", (lambda o: "# Frugal: session" in o and "# Frugal: core" not in o)(run(tmp, 10, "hi", LOADED, CORE))),
